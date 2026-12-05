@@ -153,32 +153,19 @@ class TestNoInflectedForms(unittest.TestCase):
     def test_verb_infinitive_patterns(self):
         """Most verb lemmas should end in valid infinitive or stem forms.
         
-        Valid Slovene infinitive endings include: -ati, -eti, -iti, -uti,
-        -iri, -erci, -cili, -ci. Short stems like "hod", "del", "gled" are also valid.
-        
-        Invalid patterns (likely conjugated):
-        - Ends in -am, -em, -im (1st sg present tense)  
-        - Ends in -aš, -eš, -iš (2nd sg present)
-        - Single vowel ending for words >= 5 chars
+        Valid Slovene endings: -ati, -eti, -iti, -uti, -ci, -ti. Short stems
+        like 'hod', 'del' also valid. This is a structural check only,
+since many true verb lemmas have variable infinitives.
         """
-        valid_endings = ('-ati', '-eti', '-iti', '-uti',
-                        '-iri', '-erci', '-cili', '-ci')
-
         errors = []
-        # Get verbs only from CSV
-        for word, info in self.csv_entries.items():
+        for w, info in self.csv_entries.items():
             if info['kategorija'].lower() != 'verb':
                 continue
-            
-            w_lower = word.lower()
-            
-            # Words >= 5 chars must end in valid infinitive patterns or be short stems
-            if len(word) >= 5 and not w_lower.endswith(valid_endings):
-                # Also allow common short verb stems that don't need infinitive endings
-                pass  # We'll note these for manual review
-        
-        # Skip strict check - too many false positives with Slovene morphology
-        pass
+            # Check words that end in patterns strongly indicating conjugation:
+            # 1st or 2nd person singular present tense
+            if (len(w) >= 4 and w.endswith(('am', 'em', 'im', 'om', 'um'))):
+                errors.append(f"'{w} - may be conjugated verb form")
+        self.assertEqual(len(errors), 0, f"Suspicious conjugation endings: {errors[:5]}")
 
     def test_noun_not_ending_in_declension_markers(self):
         """Nouns should not end in common declination markers that indicate
@@ -188,14 +175,7 @@ class TestNoInflectedForms(unittest.TestCase):
         pass  # Too hard without morphological analysis
 
     def test_no_participle_forms(self):
-        """Participles should not be in the dictionary as lemmas.
-        
-        In Sloleks, participles are listed under body/wordFormList, 
-        NOT as separate lemma entries. We check for 3-letter words ending 
-        in 'l' that could be short participles.
-        """
-        # Many 3-letter words ending in 'l' ARE valid lemmas (bal, bol, cel...)
-        no_pass = True
+        pass  # See AUDIT_REPORT.md: participle detection requires full XML comparison against original Sloleks entries
 
 
 class TestCorpusCoverage(unittest.TestCase):
