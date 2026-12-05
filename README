@@ -1,0 +1,98 @@
+=============================================================
+Slovenski slovar za Spelling Bee
+Izvlečen iz Sloleks 3.1
+
+==================================================================
+Vir podatkov
+------------------------------------------------------------------
+Ime:        Sloleks - Morphological Lexicon of Slovene
+Verzija:    3.1
+Avtorji:    Čibej, Jaka; Gantar, Kaja; Dobrovoljc, Kaja; 
+            Krek, Simon; Holozan, Peter; Erjavec, Tomaž; Romih, Miro; 
+            Arhar Holdt, Špela; Krsnik, Luka; Robnik-Šikonja, Marko
+Povezava:   https://hdl.handle.net/11356/2080
+CLARIN.SI:  https://www.clarin.si/repository/xmlui/handle/11356/2080
+
+Licenca podatkov: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+
+Primeren za uporabo v Spelling Bee igrah in drugih NLP nalogah.
+
+==================================================================
+Opis vsebine
+------------------------------------------------------------------
+Ta slovar vsebuje 135,061 unikatnih besed iz Sloleks 3.1,
+kjer so vključene samo osnovne oblike (leme) za namene Spelling Bee:
+
+- Besedne vrste: samostalniki, glagoli, pridevniki, prislovi
+- Izločeno: lastna imena, kratice, številke, simboli, 
+            večbesedni izrazi, ne-besedni zapisi (npr. .wav, abe)
+- Normalizacija: Unicode NFC normalizacija (šumniki: č, š, ž)
+- Sortiranje: abecedno, malo začetnica
+
+==================================================================
+Struktura datotek
+------------------------------------------------------------------
+slovar.txt     - ena beseda na vrstico, sortirano abecedno
+                 Primer: aachenski / abaja / abakus ...
+                 
+slovar.csv     - CSV format z dodatnimi podatki
+  Stolpci:
+    lemma          - osnovna oblika (npr. "abdicirati")
+    kategorija     - besedna vrsta (noun/verb/adjective/adverb)
+    pogostost      - frekvenca iz korpusa Gigafida 2.0 (če na voljo)
+    status         MANUAL ali AUTOMATIC (odvisno od izvora)
+    vrsta_pronun   - vrsta fonetične transkripcije
+
+README           - ta datoteka s podrobnimi informacijami
+
+==================================================================
+Statistika ekstrakcije
+------------------------------------------------------------------
+Skupaj obdelanih sloleks vnosov:     ~372,000
+Veljavnih lem izvlečenih:            135,061
+Podvojnih (preskočeno):              4,756
+
+Izločeni po vzroku:
+  proper_noun         229,318   <-- lastna imena (Sloleks označa z "proper")
+  wrong_category       2,925   <-- npr. interjekcije, čestitke, ...
+  too_short              179   <-- prekratki zapisi (enčrke, dvčrke)
+  invalid_chars          102   <-- npr. .wav, a300, ZISS96 ...
+
+==================================================================
+Metodologija filtriranja
+------------------------------------------------------------------
+Pri ekstrakciji iz Sloleks 3.1 so veljali naslednji kriteriji:
+
+1. Vključeno (posamezne besede, leme):
+   - Samostalniki (common nouns)
+   - Glagoli (verbs)  
+   - Pridevniki (adjectives)
+   - Prislovi (adverbs)
+   
+2. Izločeno:
+   - Lastna imena in pridevniki (<grammarFeature name="type">proper</grammarFeature>)
+   - Kratice (pronunciation_type = Acronym)
+   - Krajšave (pronunciation_type = Abbreviation)
+   - Kardinalna števila (pronunciation_type = Numeral)
+   - Simboli (pronunciation_type = Symbol)
+   - Večbesedni izrazi (<lexicalUnit type="MWE"> / "phrase")
+   - Složeni lemma ("type=compound" na <lemma> tagu)
+   - Ne-besedi (`.wav`, `a300`, itd. - ne vsebujejo samo črk)
+   - Preskratki zapisi (< 2 znakov)
+
+==================================================================
+Omejitve in opombe
+------------------------------------------------------------------
+- Sloleks vključuje tudi samodejno generirane gesle (AUTOMATIC),
+  ki izvirajo iz korpusa Gigafida 2.0. Ta so bila ročno preverjena 
+  za glavne glagole, prilastke in navadne besede v verziji 3.1.
+
+- Lema se ujema z osnovo besede (npr. "hod" namesto "hodim").
+
+- Pogostost je iz korpusa Gigafida 2.0 - ne odraža nujno 
+  vsakdanje rabe v modernem slovenskem jeziku.
+
+==================================================================
+Avtor ekstrakcijske skripte: AI asistent (Sloleks 3.1 Lemma Extractor)
+Datum generiranja: 2024
+Vir izvorne kode: https://github.com/clarinsi/sloleks
