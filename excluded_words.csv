@@ -1,0 +1,8 @@
+beseda,razlog,kategorija
+"0,0, 0,04, 0,08, 0,1, 0,2, 0,20",invalid_chars,1745
+"abolirati, adresirati, aerirati, ahniti, apnariti, apneneti",low_freq,25985
+"ahtati, dosaditi, izpokoriti, kazniti, kečkati, koreniti",missing_freq,5909
+"Abdul, Abdulah, Aberšek, Abraham, Abram, Acman",proper_noun,220801
+"a, k, o, v",too_short,89
+"adijo, ah, aha, ahči, aja, anka",wrong_category,1301
+"Abdićev, Abramovićev, Adžićev, Andrićev, Avramovićev, Aščićev",wrong_characters,8712
