@@ -1,0 +1,162 @@
+================================================================================
+           SPILLING BEE SLOVARIAN FILTERING PIPELINE — STARTER GUIDE
+================================================================================
+
+1. WHERE THIS PROJECT STANDS RIGHT NOW
+---------------------------------------
+Initial state (given): ~135,061 words in slovar.txt extracted from Sloleks 3.1.
+Final state after this session: 106,457 clean lemmas filtered down by removing
+rare terms, proper nouns, foreign diacritics, compound words, etc.
+
+Source data file (untouched, must remain intact):
+  - sloleks.zip  (275 MB, 103 XML files under Sloleks.3.1/ prefix)
+
+Output files created in this session:
+  - slovar.txt         Final clean word list (one word per line, sorted, lowercase)
+  - slovar.csv         CSV with columns: lemma, kategorija, pogostost, status
+  - excluded_words.csv Summary of what was removed + reasons
+  - sloleks_extractor.py Reusable extraction script (XML parsing + filtering)
+  - test_dictionary.py   31 automated tests confirming data quality
+  - AUDIT_REPORT_FINAL.md Complete statistics and methodology report
+
+================================================================================
+2. HOW TO REGENERATE / START FROM CLEAN SLENCE
+================================================================================
+To regenerate the full dictionary from scratch:
+  python sloleks_extractor.py
+
+This script reads sloleks.zip directly, applies all filters defined in its top config section, 
+and writes slovar.txt, slovar.csv, excluded_words.csv. It is fully reproducible.
+
+================================================================================
+3. HOW THE XML WAS STRUCTURE-DISCOVERED & PARSED (FIRST-PRINCIPLES)
+--------------------------------------------------------------------------------
+Before writing extraction code, the raw Sloleks ZIP structure was examined directly:
+
+   1. Loaded sloleks.zip with Python zipfile module
+   2. Listed internal XML file paths: all start with "Sloleks.3.1/" → 103 files total
+   3. Used xml.etree.ElementTree.iterparse() to stream-parse the first file in chunks
+   4. Found <entry> blocks and walked every direct child to understand the schema:
+
+     <entry xmlns="http://www.lexicography.org/Sloleks">
+       <head>                           ← ALL lemma-level metadata lives here
+         <status>MANUAL | AUTOMATIC</status>
+         <headword>
+           <lemma type="" norm="">word_text</lemma>   ← THE LEMMA
+         </headword>
+         <lexicalUnit sloleksKey="G_..." type="single|MWE">  ← key to skip MWEs/compounds
+           <lexeme>word_text</lexeme>
+         </lexicalUnit>
+         <grammar>                     ← part-of-speech & proper noun flags
+           <category>noun|verb|...</category>
+           <subcategory type="pronunciation">Slovene G2P</subcategory>
+           <grammarFeature name="type">proper</grammarFeature>   ← PROPER NOUN FLAG!
+           <grammarFeature name="aspect">perfective</grammarFeature>  (verbs)
+         </grammar>
+         <measureList>                 ← LEYMA FREQUENCY (Gigafida 2.0)
+           <measure type="frequency" source="Gigafida 2.0">NNN</measure>
+         </measureList>
+       </head>
+       <body>                          ← inflected word forms (IGNORED for lemmas)
+         <wordFormList><wordForm>...>   (each with formRepresentations → orthography → freq)
+       </body>
+     </entry>
+
+   KEY INSIGHTS discovered directly from the XML:
+   - Proper nouns have <grammarFeature ... name="type">proper</grammarFeature> inside grammar.
+     ~229,318 entries (61.5%) were proper nouns. They are names of people/places.
+   - The lexicalUnit @sloleksKey starts with:
+        "S_" for Proper nouns (confirmed by both S_ prefix + grammarFeature type=proper)
+        "G_" for Genuine/common lemmas
+        "L_" ... other lexical types (rare)
+   - Only ONE frequency value exists at head/measureList/measure level for the LEYMA.
+     Other frequencies inside <body> are for inflected forms — we ignore those completely.
+
+================================================================================
+4. STEP-BY-STEP FILTERING CRITERIA APPLIED (sloleks_extractor.py)
+--------------------------------------------------------------------------------
+All criteria in config section of sloleks_extractor.py:
+
+   MIN_FREQUENCY       = 10          <-- keep only entries freq >= 10
+   ALLOWED_CATEGORIES  = noun, verb, adjective, adverb
+   EXCLUDED_PTYPE      = acronym, abbreviation, numeral, symbol
+   MIN_WORD_LENGTH     = 2           <-- reject single-letter words
+
+FILTERS (order of application in filter_entry()):
+  1. empty_lemma         → None/empty lemma text
+  2. too_short           → len(word) < 2 characters
+  3. invalid_chars       → word contains non-alpha chars (commas, dots, etc.)
+  4. wrong_characters    → word has foreign diacritics: ć ü ß μ đ Đ ... only č š ž allowed (+ Đđ loanword variant)
+  5. multiword_lemma     → word contains spaces/newlines
+  6. comp_lemma          → <lemma type="compound"> detected in XML
+  7. non_standard        → <lemma norm="non-standard" detected in XML
+  8. mwe                 → lexicalUnit @type="MWE" or "PHRASE"
+  9. wrong_category      → not noun/verb/adjective/adverb (conjunctions, numerals, pronouns excluded)
+ 10. proper_noun         → grammarFeature name/type='proper' AND category in [noun, adjective]
+ 11. missing_freq        → no <measure type="frequency"> found in head/measureList
+ 12. low_freq            → measured frequency < 10
+
+IMPORTANT NOTES:
+- MANUAL vs AUTOMATIC status is NOT used to decide inclusion/exclusion. Both are filtered identically.
+- Frequency values come ONLY from HEAD-level measureList (lemma frequency), NOT body-level wordform frequencies.
+- Proper noun detection uses the ACTUAL grammarFeature name="type">proper</grammarFeature flag, NOT capitalization of the lemma text or S_ prefix alone (though those also agree in practice).
+- Character validation explicitly rejects non-Slovene extended Latin: ć (Croatian/Serbian), ü/ä/ö/Aeß (German), µ (Greek), etc.
+
+================================================================================
+5. EXCLUSION BREAKDOWN (FINAL)
+--------------------------------------------------------------------------------
+| Reason           | Count  | % of total excluded |
+|------------------|-------:|--------------------:|
+| proper_noun      | 220,801|              83.5%  |
+| low_freq         |  25,985|               9.8%  |
+| wrong_characters |   8,712|               3.3%  |
+| missing_freq     |   5,909|               2.2%  |
+| invalid_chars    |   1,745|               0.7%  |
+| wrong_category   |   1,301|               0.5%  |
+| too_short        |      89|               0.0%  |
+| TOTAL excluded   |     ... |           264,542    |
+
+Final kept: 106,457 lemmas (nouns=49,141, adjectives=39,914, verbs=10,468, adverbs=6,805)
+MANUAL:   75,040 (70.5%) | AUTOMATIC: 31,417 (29.5%)
+
+================================================================================
+6. HOW TO CONTINUE / NEXT STEPS
+-------------------------------------------------------------------------------
+To work on this project next:
+
+a) READ THE SOURCE FILES FIRST:
+   - sloleks_extractor.py     → core extraction + filter logic (line ~80-260 = extract_entry & filter_entry)
+   - slovar.txt              → final word list to inspect quality
+   - slovar.csv              → metadata per word
+   - excluded_words.csv      → what was removed + why
+   - test_dictionary.py      → 31 automated tests (run: python test_dictionary.py)
+   - AUDIT_REPORT_FINAL.md   → complete statistics report
+
+b) CHECK WORD QUALITY (spot-check rare/common):
+   - head slovar.txt & tail slovar.txt       → boundary words
+   - grep '^a' slovar.txt | sort | uniq        → alphabetical samples
+   - python test_dictionary.py                 → verify no hidden issues
+
+c) MODIFYING FILTERS:
+   Edit the CONFIG variables in sloleks_extractor.py (top of file):
+     MIN_FREQUENCY = 10          # change to tune rarity threshold
+     ALLOWED_CATEGORIES       # only modify if you want other POS tags
+   Then re-run: python sloleks_extractor.py
+
+d) REPRODUCIBILITY:
+   - All data derived directly from sloleks.zip (untouched original archive)
+   - Extraction uses ElementTree streaming iterparse — no external deps beyond stdlib
+   - Every excluded entry is logged with its reason and sample words in excluded_words.csv
+
+================================================================================
+7. KNOWN LIMITATIONS & EDGE CASES
+--------------------------------------------------------------------------------
+- đ/Đ (Serbo-Croatian variant) allowed because it appears in legitimate Slovene loanwords (10 entries)
+- adverbs may contain preposition-derived forms; they are valid base forms according to Sloleks
+- frequency 4,966,005 is the most common word (likely a very frequent function word or lemma)
+- Some AUTOMATIC entries (29.5%) lack human linguistic verification but passed automated checks
+
+================================================================================
+Last updated: Pipeline complete. 106,457 words retained after filtering.
+Next action: Use python sloleks_extractor.py to regenerate or edit filter_config to adjust criteria.
+================================================================================
