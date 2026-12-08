@@ -151,7 +151,6 @@ d) REPRODUCIBILITY:
 ================================================================================
 7. KNOWN LIMITATIONS & EDGE CASES
 --------------------------------------------------------------------------------
-- đ/Đ (Serbo-Croatian variant) allowed because it appears in legitimate Slovene loanwords (10 entries)
 - adverbs may contain preposition-derived forms; they are valid base forms according to Sloleks
 - frequency 4,966,005 is the most common word (likely a very frequent function word or lemma)
 - Some AUTOMATIC entries (29.5%) lack human linguistic verification but passed automated checks
