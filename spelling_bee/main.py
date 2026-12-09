@@ -24,20 +24,27 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEP_LINE = "=" * 52
 
 
+def display_letters_with_center(letters, center_char):
+    """Format letters with the required center char highlighted in yellow."""
+    parts = []
+    for ch in sorted(letters):
+        if ch == center_char:
+            # Yellow highlight: <ESC>[33m = bright yellow, <ESC>[0m reset
+            parts.append(f"\x1b[33m{ch}\x1b[0m")  # BRIGHT YELLOW
+        else:
+            parts.append(ch)
+    return ", ".join(parts)
+
+
 def print_puzzle_display(puzzle):
-    """Display puzzle: title + available chars (center in yellow) + vowel info."""
-    all_letters = sorted(puzzle.letter_set)
-    letter_str = ", ".join(f"{c}" for c in all_letters)
-
-    center_char = puzzle.center_char
-    vowels_in_set = puzzle.vowel_count
-
+    """Display puzzle header with centered letter in yellow."""
     sep = SEP_LINE
+    all_letters = sorted(puzzle.letter_set)
+
     print(f"\n{sep}")
-    print(f"  SLOVENIAN SPELLING BEE")
-    print(f"{sep}")
-    print(f"\nPisane črke:   {letter_str}")
-    print(f"Dolžina besed: >= 4 črke")
+    print("  SLOVENIAN SPELLING BEE")
+    print(sep)
+    print(f"\nPisane črke:   {display_letters_with_center(all_letters, puzzle.center_char)}")
 
 
 # ============================================================
@@ -126,11 +133,11 @@ def run_game(words):
         # Print result with color coding using ANSI escape codes (terminal compatible)
         if is_pangram:
             base_pts = len(w_lower) + puzzle.pangram_bonus
-            print(f"  \x1b[33m★ PANGRAM\x1b[0! '{word}' -- {base_pts} točk (bonus +{puzzle.pangram_bonus})!")
+            print(f"  \x1b[33m★ PANGRAM\x1b[0m! '{word}' -- {base_pts} točk (bonus +{puzzle.pangram_bonus})!")
         elif len(w_lower) == 4:
-            print(f"  ✓ `{w}` — {points} točke")
+            print(f"  ✓ '{word}' — {points} točka")
         else:
-            print(f"  ✓ `{w_lower}` — {points} točk")
+            print(f"  ✓ '{w_lower}' — {points} točk")
 
     _print_summary(score, puzzle, total_valid)
 
