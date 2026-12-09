@@ -4,11 +4,15 @@ import random
 from collections import Counter
 
 
+# Vowels used in Slovenian
+VOWELS = set('aeiou')
+
+
 class Puzzle:
     """A single Spelling Bee puzzle."""
 
     def __init__(self, center_char: str, letter_set: set[str], valid_words: list[str] = None,
-                 min_words: int = 6, pangram_bonus: int = 10):
+                 min_words: int = 6, pangram_bonus: int = 7):
         self.center_char = center_char
         self.letters_list = sorted(letter_set)
         self.letter_set = set(letter_set)
@@ -42,6 +46,11 @@ class Puzzle:
     def total_words_found(self):
         return len(self._valid_words)
 
+    @property
+    def vowel_count(self):
+        """Count vowels among the 7 puzzle letters."""
+        return sum(1 for ch in self.letter_set if ch in VOWELS)
+
     def _word_matches(self, word: str) -> bool:
         """Check if word satisfies puzzle constraints."""
         ws = set(word.lower())
@@ -49,25 +58,28 @@ class Puzzle:
                 all(ch in self.letter_set for ch in word.lower()))
 
     @property
-    def layout_str(self):
-        """Build a hex/triangle-style display of letters."""
-        remaining = [c for c in sorted(self.letter_set) if c != self.center_char]
-        lines = []
-        mid_top = max(2, (len(remaining) + 1) // 2)
-        # Top row: center + some remaining
-        top_chars = [self.center_char] + remaining[:mid_top]
-        lines.append("  " + ", ".join(f"[{c}]" for c in top_chars))
-        # Middle row: all letters (use hex display with Unicode box chars)
-        all_sorted = sorted(self.letter_set)
-        lines.append("|".join(f"[{chr(ord(c)):>3}]" for c in all_sorted))
-        # Bottom row: remaining after the split
-        if remaining[mid_top:]:
-            lines.append("  " + ", ".join(f"[{c}]" for c in remaining[mid_top:]))
-        return "\n".join(lines)
+    def has_pangram_possible(self) -> bool:
+        """Check if any dictionary word can be a pangram (uses all 7 letters)."""
+        return any(len(set(w.lower())) == 7 and len(w) >= 7
+                   for w in self._valid_words)
 
     def __repr__(self):
         return (f"Puzzle(center='{self.center_char}', "
                 f"letters={sorted(self.letter_set)!s}, found={len(self._valid_words)})")
+
+
+def _has_valid_vowels(letter_set: set[str]) -> bool:
+    """Check if 7-letter set contains exactly 2-3 vowels."""
+    vowel_count = sum(1 for ch in letter_set if ch in VOWELS)
+    return 2 <= vowel_count <= 3
+
+
+def _find_pangrams_in_dict(words, letter_set, center_char):
+    """Find words from dictionary that use all 7 puzzle letters."""
+    return [w for w in words
+            if len(set(w.lower())) == 7 and len(w) >= 7
+            and center_char in set(w.lower())
+            and all(ch in letter_set for ch in set(w.lower()))]
 
 
 class PuzzleGenerator:
@@ -77,8 +89,13 @@ class PuzzleGenerator:
         self.all_words = [w.lower().strip() for w in words if w.strip()]
         self.attempts_count = 0
 
-    def generate(self, min_words: int = 6, max_attempts: int = 150) -> Puzzle:
-        """Find a valid set of 7 letters (one is the center)."""
+    def generate(self, min_words: int = 6, max_attempts: int = 300) -> Puzzle:
+        """Find a valid set of 7 letters with center char and at least one pangram.
+
+        Constraints:
+          - Exactly 2-3 vowels across the 7 puzzle letters
+          - At least one pangram possible (word using all 7 letters)
+        """
         # Phase 1: Per-character word indices (4+ char words)
         char_to_indices: dict[str, list[int]] = {}
         for idx, w in enumerate(self.all_words):
@@ -99,7 +116,7 @@ class PuzzleGenerator:
                 continue
 
             # Sample words containing this center letter
-            sample_size = min(3000, len(candidate_indices))
+            sample_size = min(5000, len(candidate_indices))
             sampled_indices = random.sample(candidate_indices, sample_size)
 
             # Build candidate list (words with center and 3-6 unique chars)
@@ -113,10 +130,11 @@ class PuzzleGenerator:
             if len(candidates_with_center) < min_words:
                 continue
 
-            random.shuffle(candidates_with_center)
-
             # Try building 7-letter sets by merging words
             for _attempt in range(max_attempts):
+                self.attempts_count += 1
+                random.shuffle(candidates_with_center)
+
                 seed_idx, seed_chars = candidates_with_center[0]
                 union_chars = set(seed_chars)
                 ext_candidates = list(candidates_with_center[1:])
@@ -134,35 +152,82 @@ class PuzzleGenerator:
                 if len(union_chars) != 7:
                     continue
 
-                # Find all dictionary words using only these 7 chars + containing center
-                possible = []
-                for w in self.all_words:
+                # Constraint: exactly 2-3 vowels across puzzle letters
+                if not _has_valid_vowels(union_chars):
+                    continue
+
+                # Check for pangrams before building full word list (quick check)
+                quick_pangram_check = []
+                seen_indices = set()
+                for ci in candidate_indices:
+                    w = self.all_words[ci]
+                    if len(w) < 7:
+                        continue
+                    if ci in seen_indices:
+                        continue
+                    seen_indices.add(ci)
                     if (center_char in set(w.lower()) and
                         all(ch in union_chars for ch in set(w.lower()))):
+                        quick_pangram_check.append(w)
+
+                # Quick filter: skip if no pangrams found quickly
+                if not self._has_pangram_in_sample(quick_pangram_check, union_chars, center_char):
+                    continue
+
+                # Find all dictionary words using only these 7 chars + containing center
+                possible = []
+                for w in quick_pangram_check:
+                    if len(set(w.lower())) <= 7:
                         possible.append(w)
 
-                valid_found = [w for w in possible if len(w) >= 4]
-                valid_chars_only = [w for w in possible
-                                    if len(set(w)) <= 7 and center_char in set(w)]
+                # Also scan remaining candidates for non-pangram words with 4-6 unique chars
+                for idx in sampled_indices:
+                    wl = self.all_words[idx].lower()
+                    if center_char not in set(wl):
+                        continue
+                    wc = len(set(wl) & union_chars)
+                    if wc < 3 or wc > 6:
+                        continue
+
+                for idx in candidate_indices:
+                    w = self.all_words[idx]
+                    wl = w.lower()
+                    if center_char not in set(wl):
+                        continue
+                    valid_chars = set(wl) & union_chars
+                    wc = len(valid_chars)
+                    if 3 <= wc <= 6 and len(w) >= 4:
+                        if w not in possible:
+                            possible.append(w)
 
                 # Deduplicate while preserving count
                 seen_words = set()
                 actual_unique = []
-                for w in valid_found:
-                    wc = {center_char} | (set(w.lower()) - {center_char})
-                    if len(wc) <= 7:
-                        if w not in seen_words:
-                            seen_words.add(w)
+                for w in possible:
+                    if len(set(w.lower())) <= 7 and center_char in set(w.lower()):
+                        wl = w.lower()
+                        if wl not in seen_words:
+                            seen_words.add(wl)
                             actual_unique.append(w)
 
                 if len(actual_unique) >= min_words:
-                    self.attempts_count += _attempt + 1
+                    # Final validation: ensure at least one pangram exists
+                    real_pangrams = _find_pangrams_in_dict(self.all_words, union_chars, center_char)
+                    if not real_pangrams:
+                        continue
+
                     puzzle = Puzzle(center_char, union_chars, actual_unique, min_words)
                     return puzzle
 
         raise RuntimeError(
             f"Ni mogoče najti ugank z najmanj {min_words} besedami "
             f"po {max_attempts * len(center_pool)} poskusih.")
+
+    @staticmethod
+    def _has_pangram_in_sample(pangrams, letter_set, center_char):
+        """Check if any word in sample uses all 7 letters."""
+        return any(set(w.lower()) == set(letter_set) and len(w) >= 7
+                   for w in pangrams[:500])
 
     @property
     def attempts(self):
@@ -177,7 +242,15 @@ if __name__ == "__main__":
 
     generator = PuzzleGenerator(words)
     puzzle = generator.generate(min_words=6)
+    vowels_in_set = sum(ch in VOWELS for ch in puzzle.letter_set)
+    has_pangram = puzzle.has_pangram_possible
+    pangrams_found = _find_pangrams_in_dict(words, puzzle.letter_set, puzzle.center_char)
+
     print(f"\nPuzzle: center='{puzzle.center_char}'")
-    print(f"Letters ({puzzle.num_letters}): {sorted(puzzle.letter_set)!s}")
+    print(f"Letters ({puzzle.num_letters}): {sorted(puzzle.letter_set)}")
     print(f"Valid words (>= 4 chars, must contain '{puzzle.center_char}'): "
           + str(puzzle.total_words_found))
+    print(f"Vowels in set: {vowels_in_set}")
+    print(f"Has pangram: {has_pangram}")
+    if pangrams_found[:5]:
+        print(f"Pangrams found: {pangrams_found[:5]}")

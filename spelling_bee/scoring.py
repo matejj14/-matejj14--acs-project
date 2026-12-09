@@ -11,6 +11,10 @@ class ScoreManager:
         self.total_points = 0
         self.letter_stats: dict[str, int] = {ch: 0 for ch in sorted(puzzle.letter_set)}
 
+    def _calc_base_points(self, word_len: int) -> int:
+        """Base points per length rule: 1pt for 4-letter words, len(word) for 5+."""
+        return 1 if word_len == 4 else word_len
+
     def add_found_word(self, word: str, points: int, is_pangram: bool):
         """Record a found word and update counters."""
         if word in self.found_words:
