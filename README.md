@@ -198,3 +198,90 @@ Sloleks is a comprehensive morphological dictionary developed by the Institute o
 - AUTOMATIC entries (13.0% of final set) were auto-generated from the corpus, but still passed through multiple quality filters as they may contain less standard forms that a human linguist would have excluded. MANUAL entries (87.0%) are fully verified by professional linguists.
  
 - Some rare words with frequency < 35 remain in the final list because they were flagged as MANUAL by the original Sloleks dataset and thus deemed worthy of inclusion despite low corpus counts. For Spelling Bee purposes, users may find some of these too obscure.
+
+---
+
+## 4. CLI Game Implementation
+
+This chapter explains the Spelling Bee game engine built in the `project/spelling_bee/` directory using Python 3.
+
+### Overview
+
+- **Puzzle generation** creates valid puzzles from the dictionary
+- **Word validation** checks input against the 85,357-word dictionary file (`slovar.txt`) and puzzle constraints
+- **Point system** rewards longer words with more points and detects pangrams
+
+### File Structure
+
+The game consists of four modules:
+
+| File | Responsibility |
+|---|---|
+| `dictionary_loader.py` | Loads from `../dictionary/slovar.txt` one word per line, all lowercase. Returns a list of 85,357 words |
+| `puzzle_generator.py` | Creates valid 7-letter puzzles with a highlighted center char (must appear in every valid word). Enforces vowel (2-3), and guarantees at least 1 pangram exists |
+| `scoring.py` | Tracks found words, points, duplicate rejection, and pangram detection |
+| `main.py` | CLI game loop: displays puzzle header, prompts for input, validates each answer, shows feedback, calculates score, prints end-of-game summary grouped by word length |
+
+### Puzzle Generation Algorithm
+
+The generator uses a **frequency-based random sampling approach**:
+
+1. Builds a per-character index of all dictionary words (≥4 chars)
+2. Picks the most common center letter candidates from the frequency pool (top ~30)
+3. Samples candidate words containing each center char
+4. Randomly merges word character sets until exactly 7 unique letters are covered, building a set of exactly **7 unique puzzle letters**
+5. Filters to keep valid = center char must appear in every valid word using only the 7 letters + contains that letter
+6. Validates constraints: **2–3 vowels**, at least one pangram (word using all 7 letters), and ≥6 words total
+7. If any constraint fails, retries with a new center or different combo until success
+8. Falls back after max attempts (~300 per puzzle)
+
+#### Hard Constraints:
+- Exactly **2–3 vowels** across the 7 puzzle letters (fewer = too hard, more = too many valid words to be a pangram is very rare!
+- **At least one pangram must exist** — if no dictionary word uses all 7 letters, that combo is discarded
+- Center letter appears in at least **6 valid words** (≥4 chars each)
+
+### Word Validation Pipeline
+
+Every player input goes through these 4 checks:
+
+1. **Minimum length**: Must be ≥4 characters (rejects acronyms, initials, prepositions)
+2. **Center letter mandatory**: Must contain the puzzle's center char
+3. **Dictionary lookup**: Must exist in `slovar.txt`
+4. **Letter set constraint**: All letters must come from the 7-letter puzzle set
+
+If any check fails, an appropriate error message is shown (e.g., "Prekratka!", "Mora vsebovati črko [X]!", or "ni v slovarju").
+
+### Point System
+
+Points are awarded based on word length **before** the pangram bonus:
+
+| Word Length | Base Points |
+|-------------|:---:|
+| 4 letters   | 1 |
+| 5 letters   | 5 |
+| 6 letters   | 6 |
+| ...         | ...
+| N letters (N ≥ 5)   | N points |
+
+**Pangram Bonus**: A word that uses all **7 puzzle letters earns its base score + 7-point bonus.
+
+Example: a 9-letter pangram = 9 (base) + 7 (bonus) = 16 total points for that word!
+
+### Display Format
+
+```
+==================================================
+  SLOVENIAN SPELLING BEE
+==================================================
+Pisane črke:   a, e, j, m, n, t, v     ← center 'm' is yellow/Dark terminal compatible
+Dolžina besed: >= 4 črke
+
+Beseda: vaja
+  ✓ 'vaja' — 1 točka
+
+Beseda: celjenje
+  ✓ 'celjenje' — 8 točk
+
+Beseda: miljenec
+  ★ PANGRAM! 'miljenec' -- 16 točk (bonus +7)
+```
