@@ -1,0 +1,317 @@
+/** Main application — ties game logic, storage, and UI together. */
+
+import { Dictionary } from './game/dictionary.js';
+import { generatePuzzle } from './game/puzzle.js';
+import { WordValidator } from './game/validation.js';
+import { ScoreManager } from './game/scoring.js';
+import { GameRecord, GameStatistics } from './storage/statistics.js';
+import * as gameView from './ui/game-view.js';
+import * as statsView from './ui/statistics-view.js';
+import { showToast } from './ui/notifications.js';
+
+// ==================== Application State ====================
+
+let dictionary = new Dictionary();
+let puzzle: ReturnType<typeof generatePuzzle> | null = null;
+let scoreManager: ScoreManager | null = null;
+let validator: WordValidator | null = null;
+let currentWord = '';
+let isGameActive = false;
+let isViewingEndScreen = false;
+
+// ==================== Dictionary Loading ====================
+
+async function loadDictionary(): Promise<boolean> {
+  gameView.showLoading();
+
+  // Try loading from IndexedDB first (handles large data well)
+  const indexedDbWords = await Dictionary.loadFromIndexedDb();
+  if (indexedDbWords && indexedDbWords.length > 80000) {
+    dictionary = new Dictionary();
+    await dictionary.loadFromText(indexedDbWords.join('\n'));
+    showToast({ message: 'Slovar nalagan iz predpomnilnika ✓', type: 'success' });
+    return true;
+  }
+
+  // Try loading from localStorage (for smaller cached subsets)
+  const storageWords = Dictionary.loadFromStorage();
+  if (storageWords && storageWords.length > 0) {
+    dictionary = new Dictionary();
+    await dictionary.loadFromText(storageWords.join('\n'));
+    showToast({ message: 'Slovar nalagan iz predpomnilnika ✓', type: 'success' });
+    return true;
+  }
+
+  // Load from the bundled data file (sourced from ../dictionary/slovar.txt)
+  try {
+    const response = await fetch('./data/slovar.txt');
+    if (!response.ok) throw new Error('Network error loading dictionary');
+
+    const text = await response.text();
+    await dictionary.loadFromText(text);
+
+    // Cache for offline use — prefer IndexedDB as it handles large data better
+    try {
+      const words = dictionary.getAllWords();
+      await Dictionary.saveToIndexedDb(words);
+      showToast({ message: 'Slovar nalagan in predpomnilnik ✓', type: 'success' });
+    } catch {
+      // IndexedDB might be full — save to localStorage as fallback (may truncate)
+      try {
+        dictionary.saveToStorage();
+        showToast({ message: 'Slovar shranjen v predpomnilnik (omejeno)', type: 'info' });
+      } catch {
+        // Silent fail
+      }
+    }
+
+    return true;
+  } catch (error) {
+    console.error('Failed to load dictionary:', error);
+    showToast({ message: 'Napaka pri nalaganju slovarja!', type: 'error' });
+    gameView.showGame();
+    return false;
+  }
+}
+
+// ==================== Game Management ====================
+
+function createNewPuzzle(): void {
+  const words = dictionary.getAllWords();
+  puzzle = generatePuzzle(words);
+  validator = new WordValidator(new Set(words));
+  scoreManager = new ScoreManager(puzzle);
+  currentWord = '';
+  isGameActive = true;
+  isViewingEndScreen = false;
+
+  // Update UI
+  gameView.setOfflineBanner(false);
+  gameView.showGame();
+  gameView.renderHoneycomb(puzzle);
+  gameView.renderCurrentWord('');
+  gameView.renderScore(0, { found: 0, total: puzzle.validWords.length });
+  gameView.renderProgress(0);
+  gameView.clearFeedback();
+}
+
+function submitWord(): void {
+  if (!isGameActive || !puzzle || !validator) return;
+
+  const trimmedWord = currentWord.trim();
+  if (trimmedWord.length === 0) return;
+
+  // Check duplicate
+  if (scoreManager!.foundWords.has(trimmedWord.toLowerCase())) {
+    gameView.showFeedback('To besedo si že našel!', 'error');
+    currentWord = '';
+    gameView.renderCurrentWord(currentWord);
+    return;
+  }
+
+  const result = validator.validate(trimmedWord, puzzle);
+
+  if (!result.valid) {
+    gameView.showFeedback(result.errorMessage!, 'error');
+    currentWord = '';
+    gameView.renderCurrentWord(currentWord);
+    return;
+  }
+
+  // Valid word found
+  scoreManager!.addFoundWord(result.word, result.points!, result.isPangram);
+  const progress = scoreManager!.progressPercentage;
+
+  if (result.isPangram) {
+    gameView.showFeedback(
+      `★ PANGRAM! "${trimmedWord}" — ${result.points} točk (+7 bonus)!`,
+      'pangram',
+    );
+  } else {
+    const is4Letter = result.word.length === 4;
+    const suffix = is4Letter ? 'točka' : 'točk';
+    gameView.showFeedback(
+      `✓ "${trimmedWord}" — ${result.points} ${suffix}`,
+      'success',
+    );
+  }
+
+  // Update UI
+  currentWord = '';
+  gameView.renderCurrentWord(currentWord);
+  gameView.renderScore(
+    scoreManager!.totalPoints,
+    scoreManager!.progressRatio,
+  );
+  gameView.renderProgress(progress);
+}
+
+function deleteLastChar(): void {
+  if (currentWord.length > 0) {
+    currentWord = currentWord.slice(0, -1);
+    gameView.renderCurrentWord(currentWord);
+  }
+}
+
+function handleLetterClick(letter: string): void {
+  if (!isGameActive) return;
+  currentWord += letter.toLowerCase();
+  gameView.renderCurrentWord(currentWord);
+}
+
+function showEndScreen(): void {
+  if (!puzzle || !scoreManager) return;
+  isGameActive = false;
+  isViewingEndScreen = true;
+
+  // Save to statistics
+  const record: GameRecord = {
+    date: new Date().toISOString(),
+    puzzleCenter: puzzle.centerChar,
+    lettersCount: puzzle.letterSet.size,
+    foundWords: scoreManager.uniqueFoundCount,
+    totalWords: puzzle.validWords.length,
+    score: scoreManager.totalPoints,
+    maxPossibleScore: scoreManager.maxPossibleScore(),
+    pangramsFound: scoreManager.pangramCount,
+  };
+  GameStatistics.save(record);
+
+  gameView.renderEndScreen(
+    scoreManager.totalPoints,
+    scoreManager.foundWords,
+    puzzle.validWords.length,
+    scoreManager.maxPossibleScore(),
+  );
+  gameView.showEnd();
+}
+
+function showStats(): void {
+  const totalGames = GameStatistics.getTotalGamesPlayed();
+  const avgScore = GameStatistics.getAverageScore();
+  statsView.build();
+  statsView.renderOverview(totalGames, avgScore);
+  statsView.renderHistory(GameStatistics.loadHistory(20));
+}
+
+// ==================== Keyboard Handler ====================
+
+function handleKeyboardInput(event: KeyboardEvent): void {
+  if (!isGameActive || isViewingEndScreen) return;
+
+  const key = event.key;
+
+  if (key === 'Enter') {
+    event.preventDefault();
+    submitWord();
+    return;
+  }
+
+  if (key === 'Backspace') {
+    event.preventDefault();
+    deleteLastChar();
+    return;
+  }
+
+  if (key === 'Escape') {
+    currentWord = '';
+    gameView.renderCurrentWord(currentWord);
+    return;
+  }
+
+  // Accept single letters (including Slovenian č, š, ž)
+  if (key.length === 1 && /^[a-zčšž]$/.test(key.toLowerCase())) {
+    currentWord += key.toLowerCase();
+    gameView.renderCurrentWord(currentWord);
+  }
+}
+
+// ==================== Online/Offline Detection ====================
+
+function setupOnlineDetection(): void {
+  function updateStatus(): void {
+    const online = navigator.onLine;
+    if (!online && dictionary.isLoaded) {
+      gameView.setOfflineBanner(true);
+    } else if (online) {
+      gameView.setOfflineBanner(false);
+    }
+  }
+
+  window.addEventListener('online', updateStatus);
+  window.addEventListener('offline', updateStatus);
+}
+
+// ==================== Hash-based Routing ====================
+
+function handleHashChange(): void {
+  const hash = window.location.hash;
+
+  if (hash === '#stats') {
+    showStats();
+  } else {
+    // Default to game view
+    if (!isGameActive && !puzzle) {
+      createNewPuzzle();
+    }
+    gameView.showGame();
+  }
+}
+
+// ==================== Initialization ====================
+
+async function initApp(): Promise<void> {
+  const containerEl = document.getElementById('app');
+  if (!containerEl) {
+    console.error('#app element not found!');
+    return;
+  }
+
+  // Initialize UI modules
+  gameView.init(containerEl);
+  statsView.init(containerEl);
+
+  // Setup callbacks for game view letter buttons
+  gameView.setCallbacks({
+    onLetterClick: handleLetterClick,
+    onSubmit: submitWord,
+    onDelete: deleteLastChar,
+    onNewGame: createNewPuzzle,
+    onEndGame: showEndScreen,
+    onStats: showStats,
+  });
+
+  // Setup keyboard event handler
+  document.addEventListener('keydown', handleKeyboardInput);
+
+  // Online/offline detection
+  setupOnlineDetection();
+
+  // Hash-based routing
+  window.addEventListener('hashchange', handleHashChange);
+
+  // Load dictionary and start the game
+  const loaded = await loadDictionary();
+  if (loaded) {
+    createNewPuzzle();
+    handleHashChange(); // Check initial hash
+  } else {
+    // If dictionary fails to load, show an error message in the container
+    containerEl.innerHTML = `
+      <div style="text-align: center; padding: var(--spacing-xl);">
+        <h2>Napaka</h2>
+        <p>Ni mogoče naložiti slovarja. Preveri svojo internetno povezavo in osveži stran.</p>
+        <button onclick="location.reload()" style="margin-top: var(--spacing-lg); padding: var(--spacing-sm) var(--spacing-lg); border-radius: var(--radius-md); border: 2px solid var(--color-border); background: var(--color-surface); font-size: 1rem; cursor: pointer;">
+          Osveži stran
+        </button>
+      </div>
+    `;
+  }
+}
+
+// Start the app when DOM is ready
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
+}

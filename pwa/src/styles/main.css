@@ -1,0 +1,677 @@
+/* Main styles for Slovenian Spelling Bee PWA */
+
+/* ==================== Reset & Base ==================== */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  /* Colors inspired by NYT Spelling Bee — but not identical */
+  --color-bg: #F5F0E6;
+  --color-surface: #FFFFFF;
+  --color-primary: #FFC107;
+  --color-primary-dark: #E5A800;
+  --color-text: #3D2C1E;
+  --color-text-light: #6B5B4F;
+  --color-border: #DBD3C1;
+  --color-success: #4CAF50;
+  --color-error: #D32F2F;
+  --color-pangram: #FF9800;
+  --color-hint: #9E9E9E;
+
+  /* Honeycomb letter colors */
+  --letter-bg: #EDEAE1;
+  --letter-hover: #FFF4D6;
+  --letter-active: #F5E6A3;
+  --letter-found: #E8E2D3;
+  --letter-center: #FFC107;
+
+  /* Typography */
+  --font-main: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Consolas', 'Courier New', monospace;
+
+  /* Spacing */
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+
+  /* Border radius */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 16px;
+}
+
+html {
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-family: var(--font-main);
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ==================== Layout ==================== */
+.app-container {
+  width: 100%;
+  max-width: 480px;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: var(--spacing-md);
+}
+
+@media (min-width: 768px) {
+  .app-container {
+    padding-top: var(--spacing-xl);
+    min-height: auto;
+  }
+}
+
+/* ==================== Header ==================== */
+.game-header {
+  text-align: center;
+  margin-bottom: var(--spacing-lg);
+  padding-bottom: var(--spacing-md);
+}
+
+.game-title {
+  font-size: clamp(1.5rem, 4vw, 2rem);
+  font-weight: 700;
+  color: var(--color-primary-dark);
+  letter-spacing: -0.02em;
+  margin-bottom: var(--spacing-xs);
+}
+
+.game-subtitle {
+  font-size: clamp(0.75rem, 2vw, 0.875rem);
+  color: var(--color-text-light);
+  font-style: italic;
+}
+
+/* ==================== Score Bar ==================== */
+.score-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--spacing-md);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+}
+
+.score-label {
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+}
+
+.score-value {
+  font-size: clamp(1.25rem, 4vw, 1.75rem);
+  font-weight: 700;
+  color: var(--color-primary-dark);
+}
+
+.score-progress {
+  font-size: 0.8rem;
+  color: var(--color-text-light);
+}
+
+/* ==================== Progress Bar ==================== */
+.progress-bar-container {
+  width: 100%;
+  height: 6px;
+  background-color: var(--color-border);
+  border-radius: 3px;
+  margin-bottom: var(--spacing-md);
+  overflow: hidden;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--color-primary), var(--color-pangram));
+  border-radius: 3px;
+  transition: width 0.5s ease;
+}
+
+/* ==================== Honeycomb Letter Layout ==================== */
+.honeycomb-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: var(--spacing-lg);
+}
+
+.honeycomb {
+  position: relative;
+  width: clamp(240px, 70vw, 360px);
+  height: clamp(380px, 110vw, 570px);
+}
+
+/* Individual honeycomb letter */
+.honeycomb-letter {
+  position: absolute;
+  width: 28%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(1.75rem, 5vw, 2.5rem);
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+  border: 2px solid var(--color-border);
+  color: var(--color-text);
+  background-color: var(--letter-bg);
+}
+
+.honeycomb-letter:hover {
+  background-color: var(--letter-hover);
+}
+
+.honeycomb-letter:active {
+  transform: scale(0.92);
+}
+
+.honeycomb-letter.center {
+  background-color: var(--letter-center);
+  border-color: var(--color-primary-dark);
+  color: #3D2C1E;
+  z-index: 2;
+}
+
+.honeycomb-letter.center::after {
+  content: '';
+  position: absolute;
+  bottom: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--color-primary-dark);
+}
+
+/* ==================== Current Word Display ==================== */
+.current-word-display {
+  text-align: center;
+  margin-bottom: var(--spacing-md);
+  min-height: 3rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.current-word {
+  font-size: clamp(1.5rem, 6vw, 2.5rem);
+  font-weight: 700;
+  color: var(--color-text);
+  letter-spacing: 0.05em;
+  word-break: break-all;
+  max-width: 100%;
+}
+
+.current-word-placeholder {
+  color: var(--color-hint);
+  font-size: clamp(1rem, 3vw, 1.25rem);
+}
+
+/* ==================== Found Words Display ==================== */
+.found-words-container {
+  margin-bottom: var(--spacing-md);
+}
+
+.found-words-header {
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+  margin-bottom: var(--spacing-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.found-words-count {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.found-words-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs) var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  min-height: 48px;
+  max-height: clamp(150px, 30vh, 250px);
+  overflow-y: auto;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+
+.found-word-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  background-color: var(--letter-found);
+  border-radius: var(--radius-sm);
+  font-size: clamp(0.75rem, 2vw, 0.875rem);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+}
+
+.found-word-chip.pangram {
+  background-color: #FFF3E0;
+  border-color: var(--color-pangram);
+  color: var(--color-pangram);
+  font-weight: 600;
+}
+
+/* ==================== Keyboard / Letter Buttons ==================== */
+.keyboard-row {
+  display: flex;
+  justify-content: center;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-sm);
+}
+
+.key-button {
+  width: clamp(48px, 12vw, 60px);
+  height: clamp(48px, 12vw, 60px);
+  border-radius: var(--radius-md);
+  border: 2px solid var(--color-border);
+  background-color: var(--letter-bg);
+  font-size: clamp(1.25rem, 4vw, 1.75rem);
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+}
+
+.key-button:hover {
+  background-color: var(--letter-hover);
+}
+
+.key-button:active {
+  transform: scale(0.92);
+}
+
+.key-button.center-key {
+  background-color: var(--letter-center);
+  border-color: var(--color-primary-dark);
+}
+
+.key-button.submit-btn {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary-dark);
+  color: #3D2C1E;
+}
+
+.key-button.delete-btn {
+  font-size: clamp(0.875rem, 3vw, 1rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ==================== Feedback Messages ==================== */
+.feedback-area {
+  text-align: center;
+  margin-bottom: var(--spacing-md);
+  min-height: 2.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.feedback-message {
+  font-size: clamp(0.875rem, 3vw, 1rem);
+  padding: var(--spacing-xs) var(--spacing-md);
+  border-radius: var(--radius-sm);
+  animation: fadeInUp 0.2s ease;
+}
+
+.feedback-message.success {
+  color: var(--color-success);
+  background-color: rgba(76, 175, 80, 0.1);
+}
+
+.feedback-message.error {
+  color: var(--color-error);
+  background-color: rgba(211, 47, 47, 0.1);
+}
+
+.feedback-message.pangram {
+  color: var(--color-pangram);
+  background-color: rgba(255, 152, 0, 0.1);
+  font-weight: 600;
+}
+
+/* ==================== Buttons ==================== */
+.action-buttons {
+  display: flex;
+  gap: var(--spacing-sm);
+  justify-content: center;
+  margin-bottom: var(--spacing-md);
+  padding: var(--spacing-sm) 0;
+}
+
+.action-button {
+  padding: var(--spacing-sm) var(--spacing-lg);
+  border-radius: var(--radius-md);
+  border: 2px solid var(--color-border);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font-size: clamp(0.875rem, 3vw, 1rem);
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.action-button:hover {
+  border-color: var(--color-primary);
+  background-color: var(--letter-hover);
+}
+
+.action-button.primary {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary-dark);
+  color: #3D2C1E;
+}
+
+.action-button.primary:hover {
+  background-color: var(--color-primary-dark);
+}
+
+/* ==================== Loading Screen ==================== */
+.loading-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 60dvh;
+  gap: var(--spacing-lg);
+}
+
+.loading-spinner {
+  width: 48px;
+  height: 48px;
+  border: 4px solid var(--color-border);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.loading-text {
+  font-size: clamp(1rem, 3vw, 1.25rem);
+  color: var(--color-text-light);
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ==================== End Screen (Summary) ==================== */
+.end-screen {
+  width: 100%;
+  padding: var(--spacing-md) 0;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.end-summary-header {
+  text-align: center;
+  margin-bottom: var(--spacing-lg);
+}
+
+.end-summary-title {
+  font-size: clamp(1.25rem, 4vw, 1.75rem);
+  font-weight: 700;
+  color: var(--color-primary-dark);
+  margin-bottom: var(--spacing-sm);
+}
+
+.end-score {
+  font-size: clamp(2rem, 6vw, 3rem);
+  font-weight: 700;
+  color: var(--color-primary-dark);
+}
+
+.end-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-lg);
+}
+
+.stat-card {
+  background: var(--color-surface);
+  padding: var(--spacing-md);
+  border-radius: var(--radius-md);
+  text-align: center;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+
+.stat-value {
+  font-size: clamp(1.25rem, 4vw, 1.75rem);
+  font-weight: 700;
+  color: var(--color-primary-dark);
+}
+
+.stat-label {
+  font-size: clamp(0.625rem, 2vw, 0.75rem);
+  color: var(--color-text-light);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.end-section-title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--color-text);
+  margin-bottom: var(--spacing-sm);
+  padding-bottom: var(--spacing-xs);
+  border-bottom: 2px solid var(--color-border);
+}
+
+.end-word-group {
+  background: var(--color-surface);
+  padding: var(--spacing-sm) var(--spacing-md);
+  margin-bottom: var(--spacing-sm);
+  border-radius: var(--radius-md);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+
+.end-word-group-header {
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+  margin-bottom: var(--spacing-xs);
+}
+
+.end-word-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+}
+
+.end-word-chip {
+  padding: var(--spacing-xs) var(--spacing-sm);
+  font-size: clamp(0.75rem, 2vw, 0.875rem);
+  background-color: var(--letter-found);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+}
+
+.end-word-chip.pangram {
+  background-color: #FFF3E0;
+  color: var(--color-pangram);
+  font-weight: 600;
+}
+
+/* ==================== Statistics View ==================== */
+.stats-view {
+  width: 100%;
+  padding: var(--spacing-md) 0;
+}
+
+.stats-header {
+  text-align: center;
+  margin-bottom: var(--spacing-lg);
+}
+
+.stats-title {
+  font-size: clamp(1.25rem, 4vw, 1.75rem);
+  font-weight: 700;
+  color: var(--color-primary-dark);
+  margin-bottom: var(--spacing-sm);
+}
+
+/* ==================== Offline Banner ==================== */
+.offline-banner {
+  display: none;
+  width: 100%;
+  text-align: center;
+  padding: var(--spacing-xs) var(--spacing-md);
+  background-color: #FFF3E0;
+  color: #E65100;
+  font-size: 0.875rem;
+  border-radius: var(--radius-sm);
+  margin-bottom: var(--spacing-sm);
+}
+
+.offline-banner.visible {
+  display: block;
+}
+
+/* ==================== Animations ==================== */
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fade-in {
+  animation: fadeInUp 0.25s ease;
+}
+
+/* ==================== Scrollbar Styling ==================== */
+.found-words-list::-webkit-scrollbar,
+.end-screen::-webkit-scrollbar {
+  width: 4px;
+}
+
+.found-words-list::-webkit-scrollbar-track,
+.end-screen::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.found-words-list::-webkit-scrollbar-thumb,
+.end-screen::-webkit-scrollbar-thumb {
+  background-color: var(--color-border);
+  border-radius: 2px;
+}
+
+/* ==================== Toast Notifications ==================== */
+.toast-container {
+  position: fixed;
+  top: var(--spacing-md);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  pointer-events: none;
+}
+
+.toast {
+  padding: var(--spacing-sm) var(--spacing-lg);
+  border-radius: var(--radius-md);
+  font-size: clamp(0.875rem, 3vw, 1rem);
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  animation: toastIn 0.3s ease, toastOut 0.3s ease 2.7s forwards;
+  pointer-events: auto;
+}
+
+.toast.info {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}
+
+.toast.success {
+  background-color: var(--color-success);
+  color: white;
+}
+
+.toast.error {
+  background-color: var(--color-error);
+  color: white;
+}
+
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(-16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes toastOut {
+  from { opacity: 1; }
+  to { opacity: 0; transform: translateY(-16px); }
+}
+
+/* ==================== Responsive Adjustments ==================== */
+@media (max-width: 360px) {
+  .app-container {
+    padding: var(--spacing-sm);
+  }
+
+  .honeycomb {
+    width: clamp(200px, 85vw, 300px);
+  }
+
+  .key-button {
+    width: clamp(42px, 18vw, 52px);
+    height: clamp(42px, 18vw, 52px);
+  }
+}
+
+@media (min-width: 768px) {
+  .app-container {
+    padding-top: var(--spacing-xl);
+  }
+
+  .toast-container {
+    top: var(--spacing-lg);
+  }
+}
+
+/* ==================== Print Styles ==================== */
+@media print {
+  .action-buttons,
+  .keyboard-row,
+  .feedback-area,
+  .offscreen-only {
+    display: none !important;
+  }
+}

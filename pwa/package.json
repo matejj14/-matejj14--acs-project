@@ -1,0 +1,32 @@
+{
+  "name": "slovenska-bocma",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Progressive Web App - Slovenian Spelling Bee (Slovenska bocma)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "copy-dictionary": "node scripts/copy-dictionary.js"
+  },
+  "dependencies": {
+    "workbox-window": "^7.4.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "jsdom": "^26.1.0",
+    "sharp": "^0.35.6",
+    "typescript": "^5.8.3",
+    "vite": "^7.0.0",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^3.1.0",
+    "workbox-build": "^7.4.1",
+    "workbox-expiration": "^7.4.1",
+    "workbox-precaching": "^7.4.1",
+    "workbox-routing": "^7.4.1",
+    "workbox-strategies": "^7.4.1"
+  }
+}
