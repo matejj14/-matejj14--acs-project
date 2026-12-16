@@ -144,6 +144,7 @@ function submitWord(): void {
     scoreManager!.progressRatio,
   );
   gameView.renderProgress(progress);
+  gameView.renderFoundWords(scoreManager!.foundWords);
 }
 
 function deleteLastChar(): void {

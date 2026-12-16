@@ -25,375 +25,272 @@ let callbacks: GameViewCallbacks | null = null;
 /** Initialize the game view. Call once before using other methods. */
 export function init(containerEl: HTMLElement): void {
   container = containerEl;
-
-  // Build the full DOM structure
   buildStructure();
 }
 
 function buildStructure(): void {
   container.innerHTML = `
-    <!-- Offline Banner -->
-    <div class="offline-banner" id="offlineBanner">
-      ⚠ Deluje brez povezave (predpomnjeno)
-    </div>
+    <div class="offline-banner" id="offlineBanner">⚠ Deluje brez povezave</div>
 
     <!-- Loading Screen -->
-    <div class="loading-screen" id="loadingScreen">
+    <div class="loading-screen" id="loadingScreen" style="display:none;">
       <div class="loading-spinner"></div>
       <div class="loading-text">Nalaganje...</div>
     </div>
 
-    <!-- Game Screen -->
-    <div id="gameScreen" style="display: none;">
-      <div class="game-header">
-        <h1 class="game-title">Slovenska Bocma</h1>
-        <p class="game-subtitle">Poišči čim več besed iz sedmih črk!</p>
-      </div>
+    <!-- LEFT + RIGHT SPLIT GAME SCREEN -->
+    <div id="gameScreen">
+      <div class="game-panel-left">
+        <h1 class="game-title">Slovenian Spelling Bee</h1>
 
-      <!-- Score Bar -->
-      <div class="score-bar">
-        <span class="score-label">Točke</span>
-        <span class="score-value" id="scoreValue">0</span>
-        <span class="score-progress" id="progressText"></span>
-      </div>
+        <!-- Honeycomb: 7 letters in tight cluster centered under title -->
+        <div class="honeycomb-wrapper" id="honeycombContainer"></div>
 
-      <!-- Progress Bar -->
-      <div class="progress-bar-container">
-        <div class="progress-bar-fill" id="progressFill"></div>
-      </div>
-
-      <!-- Honeycomb Letters -->
-      <div class="honeycomb-container" id="honeycombContainer"></div>
-
-      <!-- Current Word -->
-      <div class="current-word-display">
-        <span class="current-word" id="currentWordDisplay"></span>
-      </div>
-
-      <!-- Feedback -->
-      <div class="feedback-area" id="feedbackArea"></div>
-
-      <!-- Found Words -->
-      <div class="found-words-container">
-        <div class="found-words-header">
-          Najdene besede (<span class="found-words-count" id="foundCount">0</span>)
+        <!-- Input box (shows current word) -->
+        <div class="input-box" id="currentWordDisplay">
+          <span class="placeholder">Vnesi besedo...</span>
         </div>
-        <div class="found-words-list" id="foundWordsList"></div>
+
+        <!-- Feedback message -->
+        <div class="feedback-area" id="feedbackArea"></div>
       </div>
 
-      <!-- On-screen Keyboard -->
-      <div class="keyboard-row" id="keyboardRow"></div>
+      <div class="game-panel-right">
+        <div class="score-header">
+          <span class="score-label">Točke</span>
+          <span class="score-value" id="scoreValue">0</span>
+          <span class="score-progress" id="progressText"></span>
+        </div>
 
-      <!-- Action Buttons -->
-      <div class="action-buttons">
-        <button class="action-button" data-action="end-game">⏹ Končaj</button>
-        <button class="action-button" data-action="stats">📊 Statistika</button>
-        <button class="action-button primary" data-action="new-game">🔄 Nova uganka</button>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+
+        <div class="found-section">
+          <div class="found-header">Najdene besede (<span class="found-count" id="foundCount">0</span>)</div>
+          <div class="found-list" id="foundWordsList"></div>
+        </div>
+
+        <div class="action-buttons">
+          <button class="btn" data-action="end-game">⏹ Končaj</button>
+          <button class="btn" data-action="stats">📊 Statistika</button>
+          <button class="btn primary" data-action="new-game">🔄 Nova uganka</button>
+        </div>
       </div>
     </div>
 
-    <!-- End Screen -->
-    <div class="end-screen" id="endScreen" style="display: none;">
-      <div class="end-summary-header">
-        <h2 class="end-summary-title">Konec igre</h2>
-        <div class="end-score" id="endScore"></div>
+    <!-- End Screen (full-width centered summary) -->
+    <div id="endScreen" style="display:none;">
+      <h2 class="end-title">Konec igre</h2>
+      <div class="end-score-val" id="endScore"></div>
+
+      <div class="end-stats-grid">
+        <div class="stat-box"><div class="val" id="endFoundCount">0</div><div class="lbl">Najdene besede</div></div>
+        <div class="stat-box"><div class="val" id="endPangramCount">0</div><div class="lbl">Pangrami</div></div>
+        <div class="stat-box"><div class="val" id="endMaxWords">0</div><div class="lbl">Skupaj besed</div></div>
+        <div class="stat-box"><div class="val" id="endMaxScore"></div><div class="lbl">Maks. točke</div></div>
       </div>
 
-      <div class="end-stats">
-        <div class="stat-card">
-          <div class="stat-value" id="endFoundCount">0</div>
-          <div class="stat-label">Najdene besede</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-value" id="endPangramCount">0</div>
-          <div class="stat-label">Pangrami</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-value" id="endMaxWords">0</div>
-          <div class="stat-label">Skupaj besed</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-value" id="endMaxScore"></div>
-          <div class="stat-label">Maks. točke</div>
-        </div>
-      </div>
-
-      <h3 class="end-section-title">Besede po dolžini</h3>
+      <h3 class="end-group-title">Besede po dolžini</h3>
       <div id="endWordGroups"></div>
 
-      <div class="action-buttons" style="margin-top: var(--spacing-lg);">
-        <button class="action-button" data-action2="stats">📊 Statistika</button>
-        <button class="action-button primary" data-action2="new-game">🔄 Nova uganka</button>
+      <div class="action-buttons" style="margin-top:var(--spacing-lg);">
+        <button class="btn" data-action2="stats">📊 Statistika</button>
+        <button class="btn primary" data-action2="new-game">🔄 Nova uganka</button>
       </div>
     </div>
   `;
 
-  // Cache references to DOM elements
   honeycombContainer = document.getElementById('honeycombContainer')! as HTMLElement;
   currentWordDisplay = document.getElementById('currentWordDisplay')! as HTMLElement;
-  foundWordsList = document.getElementById('foundWordsList')! as HTMLElement;
-  scoreValue = document.getElementById('scoreValue')! as HTMLElement;
-  progressFill = document.getElementById('progressFill')! as HTMLDivElement;
-  feedbackArea = document.getElementById('feedbackArea')! as HTMLElement;
+  foundWordsList   = document.getElementById('foundWordsList')! as HTMLElement;
+  scoreValue       = document.getElementById('scoreValue')! as HTMLElement;
+  progressFill     = document.getElementById('progressFill')! as HTMLDivElement;
+  feedbackArea     = document.getElementById('feedbackArea')! as HTMLElement;
 
-  // End screen element references (stored on window for access from main.ts)
+  // End-screen references (used from main.ts)
   (window as any).__endScreenElements = {
-    score: document.getElementById('endScore')!,
-    foundCount: document.getElementById('endFoundCount')!,
+    score:        document.getElementById('endScore')!,
+    foundCount:   document.getElementById('endFoundCount')!,
     pangramCount: document.getElementById('endPangramCount')!,
-    maxWords: document.getElementById('endMaxWords')!,
-    maxScore: document.getElementById('endMaxScore')!,
-    wordGroups: document.getElementById('endWordGroups')!,
+    maxWords:     document.getElementById('endMaxWords')!,
+    maxScore:     document.getElementById('endMaxScore')!,
+    wordGroups:   document.getElementById('endWordGroups')!,
   };
 
-  // Setup action button event listeners using data-action attributes
+  // Action buttons
   document.addEventListener('click', (event) => {
     const target = event.target as HTMLElement;
-    const action = target.getAttribute('data-action');
-    const action2 = target.getAttribute('data-action2');
-
-    if (action === 'new-game' && callbacks?.onNewGame) {
-      callbacks.onNewGame();
-    } else if (action === 'stats' && callbacks?.onStats) {
-      callbacks.onStats();
-    } else if (action === 'end-game' && callbacks?.onEndGame) {
-      callbacks.onEndGame();
-    } else if (action2 === 'new-game' && callbacks?.onNewGame) {
-      callbacks.onNewGame();
-    } else if (action2 === 'stats' && callbacks?.onStats) {
-      callbacks.onStats();
-    }
+    const a = target.getAttribute('data-action');
+    const a2 = target.getAttribute('data-action2');
+    if (a === 'new-game' && callbacks?.onNewGame) callbacks.onNewGame();
+    else if (a === 'stats'  && callbacks?.onStats)  callbacks.onStats();
+    else if (a === 'end-game' && callbacks?.onEndGame) callbacks.onEndGame();
+    else if (a2 === 'new-game' && callbacks?.onNewGame) callbacks.onNewGame();
+    else if (a2 === 'stats' && callbacks?.onStats) callbacks.onStats();
   });
 }
 
-// ==================== Render Methods ====================
+// ==================== Show / hide screens ====================
 
-/** Show the loading screen. */
 export function showLoading(): void {
-  const ls = document.getElementById('loadingScreen') as HTMLElement | null;
-  const gs = document.getElementById('gameScreen') as HTMLElement | null;
-  const es = document.getElementById('endScreen') as HTMLElement | null;
-  if (ls) ls.style.display = 'flex';
-  if (gs) gs.style.display = 'none';
-  if (es) es.style.display = 'none';
+  el('loadingScreen')!.style.display = 'flex';
+  el('gameScreen')!.style.display    = 'none';
+  el('endScreen')!.style.display     = 'none';
 }
 
-/** Show the game screen. */
 export function showGame(): void {
-  const ls = document.getElementById('loadingScreen') as HTMLElement | null;
-  const gs = document.getElementById('gameScreen') as HTMLElement | null;
-  const es = document.getElementById('endScreen') as HTMLElement | null;
-  if (ls) ls.style.display = 'none';
-  if (gs) gs.style.display = 'block';
-  if (es) es.style.display = 'none';
+  el('loadingScreen')!.style.display = 'none';
+  el('gameScreen')!.style.display    = 'flex';
+  el('endScreen')!.style.display     = 'none';
 }
 
-/** Show the end screen. */
 export function showEnd(): void {
-  const ls = document.getElementById('loadingScreen') as HTMLElement | null;
-  const gs = document.getElementById('gameScreen') as HTMLElement | null;
-  const es = document.getElementById('endScreen') as HTMLElement | null;
-  if (ls) ls.style.display = 'none';
-  if (gs) gs.style.display = 'none';
-  if (es) es.style.display = 'block';
+  el('loadingScreen')!.style.display = 'none';
+  el('gameScreen')!.style.display    = 'none';
+  el('endScreen')!.style.display     = 'block';
 }
 
-/** Render the honeycomb letter layout. */
+// ==================== Render methods ====================
+
+/** Render honeycomb — tight hexagonal cluster centered in the wrapper. */
 export function renderHoneycomb(puzzle: Puzzle): void {
   honeycombContainer.innerHTML = '';
 
-  // Position letters in a honeycomb pattern (center + ring of 6)
-  // Using relative percentages for positions within the container
-  const positions: Array<{ rowPct: number; colPct: number }> = [
-    { rowPct: 0, colPct: 1 },       // top-left
-    { rowPct: 0, colPct: 2.5 },     // top-center
-    { rowPct: 0, colPct: 4 },       // top-right
-    { rowPct: 1.5, colPct: 0.5 },   // mid-left
-    { rowPct: 1.5, colPct: 2 },      // center (center letter)
-    { rowPct: 1.5, colPct: 3.5 },   // mid-right
-    { rowPct: 3, colPct: 1 },       // bot-left
-    { rowPct: 3, colPct: 2.5 },     // bot-center
-    { rowPct: 3, colPct: 4 },       // bot-right
+  // Hex arrangement (all inside a square container, centre at 50%/50%)
+  //          top-left    top-center    top-right
+  //      mid-left   [CENTER]        mid-right
+  //        bot-left   bot-center       bot-right
+  // Spacing is tight: letters are ~70px apart center-to-center.
+  // Hard-coded calc offsets (tight hex cluster)
+  const cx = '50%', cy = '50%';
+
+  const positions = [
+    { x: `calc(${cx} - 42px)`, y: `calc(${cy} - 42px)` },
+    { x: cx,                           y: `calc(${cy} - 76px)` },
+    { x: `calc(${cx} + 42px)`, y: `calc(${cy} - 42px)` },
+    { x: `calc(${cx} - 84px)`, y: `calc(${cy} - 17px)` },
+    { x: cx, y: cy },
+    { x: `calc(${cx} + 84px)`, y: `calc(${cy} - 17px)` },
+    { x: `calc(${cx} - 42px)`, y: cy },
+    { x: `calc(${cx} + 42px)`, y: cy },
   ];
 
   for (let i = 0; i < puzzle.letterSet.size && i < positions.length; i++) {
-    const ch = puzzle.lettersList[i];
-    const isCenter = ch === puzzle.centerChar;
+    const ch   = puzzle.lettersList[i];
+    const isC  = ch === puzzle.centerChar;
+    const el   = document.createElement('button');
+    el.className = 'honeycomb-letter' + (isC ? ' center' : '');
+    el.textContent = ch;
+    el.setAttribute('data-letter', ch);
+    el.setAttribute('aria-label', `Črka ${ch}${isC ? ' — obvezna črka' : ''}`);
 
-    const letterEl = document.createElement('button');
-    letterEl.className = 'key-button' + (isCenter ? ' center-key' : '');
-    letterEl.textContent = ch;
-    letterEl.setAttribute('data-letter', ch);
-    letterEl.setAttribute('aria-label', `Črka ${ch}${isCenter ? ' — obvezna črka' : ''}`);
+    (el.style as any).left  = positions[i].x;
+    (el.style as any).top   = positions[i].y;
+    el.style.position       = 'absolute';
+    el.style.transform      = 'translate(-50%, -50%)';
 
-    const pos = positions[i];
-    if (pos) {
-      (letterEl.style as any).top = `${(pos.rowPct / 4) * 100}%`;
-      (letterEl.style as any).left = `${(pos.colPct / 5) * 80}%`;
-    }
-
-    (letterEl.style as any).position = 'absolute';
-    (letterEl.style as any).transform = 'translate(-50%, -50%)';
-
-    letterEl.addEventListener('click', () => {
-      if (callbacks?.onLetterClick) callbacks.onLetterClick(ch);
-    });
-
-    honeycombContainer.appendChild(letterEl);
+    el.addEventListener('click', () => { if (callbacks?.onLetterClick) callbacks.onLetterClick(ch); });
+    honeycombContainer.appendChild(el);
   }
 }
 
-/** Render the current word being typed. */
 export function renderCurrentWord(word: string): void {
-  if (word.length > 0) {
-    currentWordDisplay.innerHTML = `<span class="current-word">${escapeHtml(word)}</span>`;
-  } else {
-    currentWordDisplay.innerHTML =
-      '<span class="current-word-placeholder">Vnesi besedo...</span>';
-  }
+  currentWordDisplay.innerHTML = word.length > 0
+    ? `<span class="word-text">${escapeHtml(word)}</span>`
+    : '<span class="placeholder">Vnesi besedo...</span>';
 }
 
-/** Render the found words list. */
-export function renderFoundWords(
-  foundWords: Map<string, FoundWordEntry>,
-): void {
+export function renderFoundWords(foundWords: Map<string, FoundWordEntry>): void {
   const count = foundWords.size;
-
-  // Update count
   const countEl = document.getElementById('foundCount') as HTMLElement | null;
   if (countEl) countEl.textContent = String(count);
 
-  // Render chips
   foundWordsList.innerHTML = '';
+  if (count === 0) {
+    foundWordsList.innerHTML = '<span style="color:var(--color-text-light)">Še ni najdenih besed</span>';
+    return;
+  }
 
-  const sortedWords = Array.from(foundWords.keys()).sort();
-
-  for (const word of sortedWords) {
+  for (const word of Array.from(foundWords.keys()).sort()) {
     const entry = foundWords.get(word)!;
     const chip = document.createElement('span');
-    chip.className = 'found-word-chip' + (entry.isPangram ? ' pangram' : '');
+    chip.className = 'found-chip' + (entry.isPangram ? ' pangram' : '');
     chip.textContent = word + (entry.isPangram ? ' ★' : '');
     chip.title = entry.points + ' točk';
     foundWordsList.appendChild(chip);
   }
-
-  if (count === 0) {
-    foundWordsList.innerHTML = '<span style="color: var(--color-hint);">Še ni najdenih besed</span>';
-  }
 }
 
-/** Render the score. */
 export function renderScore(score: number, progressRatio?: { found: number; total: number }): void {
   scoreValue.textContent = String(score);
-
   if (progressRatio) {
-    const textEl = document.getElementById('progressText') as HTMLElement | null;
-    if (textEl) {
-      textEl.textContent = `${progressRatio.found}/${progressRatio.total}`;
-    }
+    const t = document.getElementById('progressText') as HTMLElement | null;
+    if (t) t.textContent = `${progressRatio.found}/${progressRatio.total}`;
   }
 }
 
-/** Render the progress bar. */
 export function renderProgress(percentage: number): void {
-  progressFill.style.width = `${Math.min(100, Math.max(0, percentage))}%`;
+  progressFill.style.width = `${Math.max(0, Math.min(100, percentage))}%`;
 }
 
-/** Show a feedback message. */
 export function showFeedback(message: string, type: 'success' | 'error' | 'pangram'): void {
-  feedbackArea.innerHTML = `<span class="feedback-message ${type} fade-in">${message}</span>`;
-
-  // Clear after delay
+  feedbackArea.innerHTML = `<span class="feedback-msg ${type}">${message}</span>`;
   setTimeout(() => {
-    const el = feedbackArea.querySelector('.feedback-message');
-    if (el) {
-      (el as HTMLElement).style.opacity = '0';
-      (el as HTMLElement).style.transition = 'opacity 0.3s ease';
-      setTimeout(() => {
-        if (el.parentNode) feedbackArea.innerHTML = '';
-      }, 300);
-    }
+    const el = feedbackArea.querySelector('.feedback-msg');
+    if (el) { (el as HTMLElement).style.opacity = '0'; (el as HTMLElement).style.transition = 'opacity 0.3s'; }
+    setTimeout(() => { if (feedbackArea.querySelector('.feedback-msg')) feedbackArea.innerHTML = ''; }, 300);
   }, 1800);
 }
 
-/** Clear feedback. */
-export function clearFeedback(): void {
-  feedbackArea.innerHTML = '';
-}
+export function clearFeedback(): void { feedbackArea.innerHTML = ''; }
 
-/** Render the end-of-game summary. */
-export function renderEndScreen(
-  score: number,
-  foundWords: Map<string, FoundWordEntry>,
-  maxWords: number,
-  maxScore: number,
-): void {
+/** Render end-of-game summary. */
+export function renderEndScreen(score: number, foundWords: Map<string, FoundWordEntry>, maxWords: number, maxScore: number): void {
   const es = (window as any).__endScreenElements;
-
   if (!es) return;
 
-  // Stats
-  const pangrams = Array.from(foundWords.values()).filter((w) => w.isPangram).length;
-
-  (es.score as HTMLElement).textContent = String(score);
-  (es.foundCount as HTMLElement).textContent = String(foundWords.size);
+  const pangrams = Array.from(foundWords.values()).filter(w => w.isPangram).length;
+  (es.score        as HTMLElement).textContent = String(score);
+  (es.foundCount   as HTMLElement).textContent = String(foundWords.size);
   (es.pangramCount as HTMLElement).textContent = String(pangrams);
-  (es.maxWords as HTMLElement).textContent = String(maxWords);
-  (es.maxScore as HTMLElement).textContent = String(maxScore);
+  (es.maxWords     as HTMLElement).textContent = String(maxWords);
+  (es.maxScore     as HTMLElement).textContent = String(maxScore);
 
-  // Word groups by length
+  // Group by length
   const groups = new Map<number, Array<{ word: string; pangram: boolean }>>();
   for (const [word, entry] of foundWords) {
-    const group = groups.get(entry.length) || [];
-    group.push({ word, pangram: entry.isPangram });
-    groups.set(entry.length, group);
+    let g = groups.get(entry.length);
+    if (!g) { g = []; groups.set(entry.length, g); }
+    g.push({ word, pangram: entry.isPangram });
+    groups.set(entry.length, g);
   }
 
   (es.wordGroups as HTMLElement).innerHTML = '';
-  for (const length of Array.from(groups.keys()).sort()) {
-    const words = groups.get(length)!;
-    words.sort((a, b) => a.word.localeCompare(b.word));
-
-    const groupEl = document.createElement('div');
-    groupEl.className = 'end-word-group';
-
-    const header = document.createElement('div');
-    header.className = 'end-word-group-header';
-    header.textContent = `${words[0].word.length} črke — ${words.length} besed`;
-    groupEl.appendChild(header);
-
-    const wordList = document.createElement('div');
-    wordList.className = 'end-word-list';
-
-    for (const { word, pangram } of words) {
-      const chip = document.createElement('span');
-      chip.className = 'end-word-chip' + (pangram ? ' pangram' : '');
-      chip.textContent = word + (pangram ? ' ★' : '');
-      wordList.appendChild(chip);
-    }
-
-    groupEl.appendChild(wordList);
-    (es.wordGroups as HTMLElement).appendChild(groupEl);
+  for (const len of Array.from(groups.keys()).sort()) {
+    const words = groups.get(len)!.sort((a,b) => a.word.localeCompare(b.word));
+    const grp = document.createElement('div');
+    (grp.style as any).flexWrap = 'wrap';
+    grp.className = 'found-list';
+    grp.innerHTML = `<span style="padding:2px 8px;font-size:0.8125rem;color:var(--color-text-light)">[${len} črke — ${words.length}]</span>`;
+    words.forEach(w => {
+      const c = document.createElement('span');
+      c.className = 'end-chip' + (w.pangram ? ' pangram' : '');
+      c.textContent = w.word + (w.pangram ? ' ★' : '');
+      grp.appendChild(c);
+    });
+    (es.wordGroups as HTMLElement).appendChild(grp);
   }
 }
 
-/** Show/hide offline banner. */
 export function setOfflineBanner(visible: boolean): void {
-  const offlineBanner = document.getElementById('offlineBanner');
-  if (offlineBanner) {
-    visible ? offlineBanner.classList.add('visible') : offlineBanner.classList.remove('visible');
-  }
+  const b = document.getElementById('offlineBanner');
+  if (b) visible ? b.classList.add('visible') : b.classList.remove('visible');
 }
 
-/** Register callback handlers. */
-export function setCallbacks(cb: GameViewCallbacks): void {
-  callbacks = cb;
-}
+export function setCallbacks(cb: GameViewCallbacks): void { callbacks = cb; }
 
-// ==================== Utility ====================
+// ==================== Helpers ====================
 
-function escapeHtml(str: string): string {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
-}
+function escapeHtml(s: string): string { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function el(id: string): HTMLElement | null { return document.getElementById(id); }
