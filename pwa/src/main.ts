@@ -91,7 +91,7 @@ function createNewPuzzle(): void {
   gameView.showGame();
   gameView.renderHoneycomb(puzzle);
   gameView.renderCurrentWord('');
-  gameView.renderScore(0);
+  gameView.renderScore(0, 'Začetnik', 0);
   gameView.renderFoundWords(scoreManager!.foundWords, 0);
   gameView.clearFeedback();
 }
@@ -143,6 +143,7 @@ function submitWord(): void {
   gameView.renderScore(
     scoreManager!.totalPoints,
     rankLabel,
+    progressPct,
   );
   gameView.renderFoundWords(scoreManager!.foundWords, puzzle.validWords.length);
 }

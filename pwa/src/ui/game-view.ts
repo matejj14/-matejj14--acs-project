@@ -11,6 +11,10 @@ let scoreValue: HTMLElement;
 let rankLabelEl: HTMLElement | null;
 let feedbackArea: HTMLElement;
 
+// Cache for multi-column found-words layout
+let colCountCache: number | null = null;
+let _colWordCount = 0;
+
 export type GameViewCallbacks = {
   onLetterClick: (letter: string) => void;
   onSubmit: () => void;
@@ -189,7 +193,7 @@ export function renderHoneycomb(puzzle: Puzzle): void {
   honeycombContainer.appendChild(centerEl);
 
   // Place 6 outer letters in a hexagon around the center
-  const radius = 50; // px from center
+  const radius = 72; // px from center — tight enough to look connected but no overlap
   for (let i = 0; i < n - 1 && i < outerLetters.length; i++) {
     const ch = outerLetters[i];
     // Hexagon: start at top (-90°) and go clockwise in 60° increments
@@ -230,10 +234,32 @@ export function renderFoundWords(foundWords: Map<string, FoundWordEntry>, totalA
   foundWordsList.innerHTML = '';
   if (count === 0) {
     foundWordsList.innerHTML = '<span style="color:var(--color-text-light)">Še ni najdenih besed</span>';
+    colCountCache = null;
+    _colWordCount = 0;
     return;
   }
 
-  // Sort alphabetically and render in order
+  // Determine number of columns based on word count
+  let colCount: number;
+  if (colCountCache !== null && _colWordCount === count) {
+    colCount = colCountCache;
+  } else {
+    if (count <= 15) colCount = 1;
+    else if (count <= 30) colCount = 2;
+    else if (count <= 50) colCount = 3;
+    else colCount = 4;
+    colCountCache = colCount;
+    _colWordCount = count;
+
+    // Apply column styles dynamically
+    foundWordsList.style.display = 'none';
+    foundWordsList.style.columnCount = String(colCount);
+    foundWordsList.style.columnGap = '6px';
+    foundWordsList.style.columnFill = 'balance';
+    foundWordsList.style.display = '';
+  }
+
+  // Sort alphabetically and distribute into columns using column-fill balance
   const sortedWords = Array.from(foundWords.keys()).sort((a, b) => a.localeCompare(b));
   for (const word of sortedWords) {
     const entry = foundWords.get(word)!;
