@@ -8,7 +8,7 @@ let honeycombContainer: HTMLElement;
 let currentWordDisplay: HTMLElement;
 let foundWordsList: HTMLElement;
 let scoreValue: HTMLElement;
-let progressFill: HTMLDivElement;
+let rankLabelEl: HTMLElement | null;
 let feedbackArea: HTMLElement;
 
 export type GameViewCallbacks = {
@@ -56,18 +56,21 @@ function buildStructure(): void {
       </div>
 
       <div class="game-panel-right">
+        <!-- Score above rank indicator -->
         <div class="score-header">
           <span class="score-label">Točke</span>
           <span class="score-value" id="scoreValue">0</span>
-          <span class="score-progress" id="progressText"></span>
         </div>
 
-        <div class="progress-track">
-          <div class="progress-fill" id="progressFill"></div>
+        <!-- Rank label on the left, connected dots on the right -->
+        <div class="rank-row">
+          <span class="rank-label" id="rankLabel">Začetnik</span>
+          <div class="dots-container" id="progressDots"></div>
         </div>
 
+        <!-- Found words list -->
         <div class="found-section">
-          <div class="found-header">Najdene besede (<span class="found-count" id="foundCount">0</span>)</div>
+          <div class="found-header">Najdene besede (<span class="found-current" id="foundCount">0</span>/<span class="found-total" id="foundTotal">0</span>)</div>
           <div class="found-list" id="foundWordsList"></div>
         </div>
 
@@ -105,7 +108,7 @@ function buildStructure(): void {
   currentWordDisplay = document.getElementById('currentWordDisplay')! as HTMLElement;
   foundWordsList   = document.getElementById('foundWordsList')! as HTMLElement;
   scoreValue       = document.getElementById('scoreValue')! as HTMLElement;
-  progressFill     = document.getElementById('progressFill')! as HTMLDivElement;
+  rankLabelEl      = document.getElementById('rankLabel')! as HTMLElement | null;
   feedbackArea     = document.getElementById('feedbackArea')! as HTMLElement;
 
   // End-screen references (used from main.ts)
@@ -153,45 +156,59 @@ export function showEnd(): void {
 
 // ==================== Render methods ====================
 
-/** Render honeycomb — tight hexagonal cluster centered in the wrapper. */
+/** Render honeycomb — proper hexagonal cluster with center letter surrounded by 6 others. */
 export function renderHoneycomb(puzzle: Puzzle): void {
   honeycombContainer.innerHTML = '';
 
-  // Hex arrangement (all inside a square container, centre at 50%/50%)
-  //          top-left    top-center    top-right
-  //      mid-left   [CENTER]        mid-right
-  //        bot-left   bot-center       bot-right
-  // Spacing is tight: letters are ~70px apart center-to-center.
-  // Hard-coded calc offsets (tight hex cluster)
-  const cx = '50%', cy = '50%';
+  const n = puzzle.letterSet.size; // should be 7
+  if (n === 0) return;
 
-  const positions = [
-    { x: `calc(${cx} - 42px)`, y: `calc(${cy} - 42px)` },
-    { x: cx,                           y: `calc(${cy} - 76px)` },
-    { x: `calc(${cx} + 42px)`, y: `calc(${cy} - 42px)` },
-    { x: `calc(${cx} - 84px)`, y: `calc(${cy} - 17px)` },
-    { x: cx, y: cy },
-    { x: `calc(${cx} + 84px)`, y: `calc(${cy} - 17px)` },
-    { x: `calc(${cx} - 42px)`, y: cy },
-    { x: `calc(${cx} + 42px)`, y: cy },
-  ];
+  // Position center letter first, then place remaining 6 in a hexagon around it.
+  const isCenter = (ch: string) => ch === puzzle.centerChar;
 
-  for (let i = 0; i < puzzle.letterSet.size && i < positions.length; i++) {
-    const ch   = puzzle.lettersList[i];
-    const isC  = ch === puzzle.centerChar;
-    const el   = document.createElement('button');
-    el.className = 'honeycomb-letter' + (isC ? ' center' : '');
-    el.textContent = ch;
-    el.setAttribute('data-letter', ch);
-    el.setAttribute('aria-label', `Črka ${ch}${isC ? ' — obvezna črka' : ''}`);
+  // Determine which letters are "center" and which are "outer"
+  const outerLetters: string[] = [];
+  for (const ch of puzzle.lettersList) {
+    if (!isCenter(ch)) outerLetters.push(ch);
+  }
 
-    (el.style as any).left  = positions[i].x;
-    (el.style as any).top   = positions[i].y;
-    el.style.position       = 'absolute';
-    el.style.transform      = 'translate(-50%, -50%)';
+  // Sort outer letters alphabetically for consistent layout
+  outerLetters.sort();
 
-    el.addEventListener('click', () => { if (callbacks?.onLetterClick) callbacks.onLetterClick(ch); });
-    honeycombContainer.appendChild(el);
+  // Place center letter at the center
+  const centerEl = document.createElement('button');
+  centerEl.className = 'honeycomb-letter center';
+  centerEl.textContent = puzzle.centerChar;
+  centerEl.setAttribute('data-letter', puzzle.centerChar);
+  centerEl.setAttribute('aria-label', `Črka ${puzzle.centerChar} — obvezna črka`);
+  centerEl.style.position = 'absolute';
+  centerEl.style.left = '50%';
+  centerEl.style.top = '50%';
+  centerEl.style.transform = 'translate(-50%, -50%)';
+  centerEl.addEventListener('click', () => { if (callbacks?.onLetterClick) callbacks.onLetterClick(puzzle.centerChar); });
+  honeycombContainer.appendChild(centerEl);
+
+  // Place 6 outer letters in a hexagon around the center
+  const radius = 50; // px from center
+  for (let i = 0; i < n - 1 && i < outerLetters.length; i++) {
+    const ch = outerLetters[i];
+    // Hexagon: start at top (-90°) and go clockwise in 60° increments
+    const angleDeg = (i * 60) - 90;
+    const angleRad = (angleDeg * Math.PI) / 180;
+    const cx = `calc(50% + ${Math.cos(angleRad).toFixed(4)} * ${radius}px)`;
+    const cy = `calc(50% + ${Math.sin(angleRad).toFixed(4)} * ${radius}px)`;
+
+    const letterEl = document.createElement('button');
+    letterEl.className = 'honeycomb-letter';
+    letterEl.textContent = ch;
+    letterEl.setAttribute('data-letter', ch);
+    letterEl.setAttribute('aria-label', `Črka ${ch}`);
+    letterEl.style.position = 'absolute';
+    letterEl.style.left = cx;
+    letterEl.style.top = cy;
+    letterEl.style.transform = 'translate(-50%, -50%)';
+    letterEl.addEventListener('click', () => { if (callbacks?.onLetterClick) callbacks.onLetterClick(ch); });
+    honeycombContainer.appendChild(letterEl);
   }
 }
 
@@ -201,10 +218,14 @@ export function renderCurrentWord(word: string): void {
     : '<span class="placeholder">Vnesi besedo...</span>';
 }
 
-export function renderFoundWords(foundWords: Map<string, FoundWordEntry>): void {
+export function renderFoundWords(foundWords: Map<string, FoundWordEntry>, totalAvailable: number): void {
   const count = foundWords.size;
-  const countEl = document.getElementById('foundCount') as HTMLElement | null;
-  if (countEl) countEl.textContent = String(count);
+
+  // Update the header with "NAJDENE BESEDE (X/Y)"
+  const currentEl = document.getElementById('foundCount') as HTMLElement | null;
+  if (currentEl) currentEl.textContent = String(count);
+  const totalEl = document.getElementById('foundTotal') as HTMLElement | null;
+  if (totalEl) totalEl.textContent = String(totalAvailable);
 
   foundWordsList.innerHTML = '';
   if (count === 0) {
@@ -212,7 +233,9 @@ export function renderFoundWords(foundWords: Map<string, FoundWordEntry>): void 
     return;
   }
 
-  for (const word of Array.from(foundWords.keys()).sort()) {
+  // Sort alphabetically and render in order
+  const sortedWords = Array.from(foundWords.keys()).sort((a, b) => a.localeCompare(b));
+  for (const word of sortedWords) {
     const entry = foundWords.get(word)!;
     const chip = document.createElement('span');
     chip.className = 'found-chip' + (entry.isPangram ? ' pangram' : '');
@@ -222,16 +245,59 @@ export function renderFoundWords(foundWords: Map<string, FoundWordEntry>): void 
   }
 }
 
-export function renderScore(score: number, progressRatio?: { found: number; total: number }): void {
+export function renderScore(score: number, rankLabel?: string, progressPct?: number): void {
   scoreValue.textContent = String(score);
-  if (progressRatio) {
-    const t = document.getElementById('progressText') as HTMLElement | null;
-    if (t) t.textContent = `${progressRatio.found}/${progressRatio.total}`;
-  }
+  if (rankLabel)
+    renderRank(rankLabel, progressPct ?? score); // pass percentage for dot filling
 }
 
-export function renderProgress(percentage: number): void {
-  progressFill.style.width = `${Math.max(0, Math.min(100, percentage))}%`;
+/** Total number of rank stages (for the dots). */
+const TOTAL_DOTS = 10;
+
+function renderRank(label: string, progressPct: number): void {
+  if (!rankLabelEl) return;
+  rankLabelEl.textContent = label;
+
+  const container = document.getElementById('progressDots');
+  if (!container) return;
+
+  // Build dots only once
+  if (container.children.length === 0) {
+    for (let i = 0; i < TOTAL_DOTS; i++) {
+      const dot = document.createElement('div');
+      dot.className = 'rank-dot';
+      container.appendChild(dot);
+    }
+  }
+
+  // Determine how many dots to fill based on score thresholds (percentages)
+  const ranks = [
+    { name: 'Začetnik',          threshold: 0   },
+    { name: 'Dober začetek',     threshold: 2   },
+    { name: 'Napredovanje',      threshold: 5   },
+    { name: 'Dobro',            threshold: 8   },
+    { name: 'Solidno',          threshold: 15  },
+    { name: 'Lepo',             threshold: 25  },
+    { name: 'Super',            threshold: 40  },
+    { name: 'Neverjetno',       threshold: 50  },
+    { name: 'Genialno',         threshold: 70  },
+    { name: 'Čebelar',          threshold: 100 },
+  ];
+
+  let filledDots = 0;
+  for (let i = 0; i < ranks.length; i++) {
+    if (progressPct >= ranks[i].threshold) filledDots = i + 1;
+  }
+
+  // Update dot classes
+  const dots = container.children;
+  for (let i = 0; i < TOTAL_DOTS; i++) {
+    if (i < filledDots) {
+      dots[i].classList.add('filled');
+    } else {
+      dots[i].classList.remove('filled');
+    }
+  }
 }
 
 export function showFeedback(message: string, type: 'success' | 'error' | 'pangram'): void {

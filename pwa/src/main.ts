@@ -5,6 +5,7 @@ import { generatePuzzle } from './game/puzzle.js';
 import { WordValidator } from './game/validation.js';
 import { ScoreManager } from './game/scoring.js';
 import { GameRecord, GameStatistics } from './storage/statistics.js';
+import { getRankLabel } from './game/types.js';
 import * as gameView from './ui/game-view.js';
 import * as statsView from './ui/statistics-view.js';
 import { showToast } from './ui/notifications.js';
@@ -90,8 +91,8 @@ function createNewPuzzle(): void {
   gameView.showGame();
   gameView.renderHoneycomb(puzzle);
   gameView.renderCurrentWord('');
-  gameView.renderScore(0, { found: 0, total: puzzle.validWords.length });
-  gameView.renderProgress(0);
+  gameView.renderScore(0);
+  gameView.renderFoundWords(scoreManager!.foundWords, 0);
   gameView.clearFeedback();
 }
 
@@ -120,7 +121,6 @@ function submitWord(): void {
 
   // Valid word found
   scoreManager!.addFoundWord(result.word, result.points!, result.isPangram);
-  const progress = scoreManager!.progressPercentage;
 
   if (result.isPangram) {
     gameView.showFeedback(
@@ -138,13 +138,13 @@ function submitWord(): void {
 
   // Update UI
   currentWord = '';
-  gameView.renderCurrentWord(currentWord);
+  const progressPct = scoreManager!.progressPercentage;
+  const rankLabel = getRankLabel(progressPct);
   gameView.renderScore(
     scoreManager!.totalPoints,
-    scoreManager!.progressRatio,
+    rankLabel,
   );
-  gameView.renderProgress(progress);
-  gameView.renderFoundWords(scoreManager!.foundWords);
+  gameView.renderFoundWords(scoreManager!.foundWords, puzzle.validWords.length);
 }
 
 function deleteLastChar(): void {
