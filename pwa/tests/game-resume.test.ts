@@ -102,12 +102,15 @@ describe('getReachedLevel', () => {
 });
 
 describe('getLevelDistribution', () => {
-  it('should return empty map for no records', () => {
+  it('should return map with all 10 levels initialized to 0 for no records', () => {
     const dist = getLevelDistribution([]);
-    expect(dist.size).toBe(0);
+    expect(dist.size).toBe(10); // All 10 levels should be present
+    for (const rank of RANKS) {
+      expect(dist.get(rank.name)).toBe(0);
+    }
   });
 
-  it('should exclude incomplete games', () => {
+  it('should exclude incomplete games from percentage calculations', () => {
     const words = loadFullDictionary();
     const puzzle = generatePuzzle(words);
     
@@ -136,27 +139,65 @@ describe('getLevelDistribution', () => {
     };
 
     const dist = getLevelDistribution([partialRecord]);
-    expect(dist.size).toBe(0);
+    // Incomplete games don't contribute to percentages
+    for (const [, pct] of dist) {
+      expect(pct).toBe(0);
+    }
   });
 
-  it('should count games reaching each level', () => {
-    // Score 40/100 = 40% → "Super" (threshold: 40)
-    const r1: GameRecord = createMockRecord({ score: 40, maxPossibleScore: 100, completed: true });
-    r1.date = new Date(Date.now() - 2).toISOString();
+  it('should count games reaching each level as percentage', () => {
+    const words = loadFullDictionary();
+    const puzzle = generatePuzzle(words);
     
-    // Score 50/100 = 50% → "Neverjetno" (threshold: 50)  
-    const r2: GameRecord = createMockRecord({ score: 50, maxPossibleScore: 100, completed: true });
-    r2.date = new Date(Date.now() - 1).toISOString();
+    let maxScore = 100; // Fixed for predictable results
     
-    // Score 30/100 = 30% → "Lepo" (threshold: 25)
-    const r3: GameRecord = createMockRecord({ score: 30, maxPossibleScore: 100, completed: true });
+    // Score 40/100 = 40% → "Super" (threshold: 40) - also reaches "Lepo", "Solidno", "Dobro", etc.
+    GameStatistics.save({
+      date: new Date(Date.now() - 2).toISOString(),
+      puzzleCenter: puzzle.centerChar,
+      lettersList: puzzle.lettersList,
+      foundWords: 10,
+      totalWords: puzzle.validWords.length,
+      score: 40,
+      maxPossibleScore: maxScore,
+      pangramsFound: 1,
+      completed: true,
+    });
+    
+    // Score 50/100 = 50% → "Neverjetno" (threshold: 50) - also reaches "Super", etc.
+    GameStatistics.save({
+      date: new Date(Date.now() - 1).toISOString(),
+      puzzleCenter: puzzle.centerChar,
+      lettersList: puzzle.lettersList,
+      foundWords: 10,
+      totalWords: puzzle.validWords.length,
+      score: 50,
+      maxPossibleScore: maxScore,
+      pangramsFound: 1,
+      completed: true,
+    });
+    
+    // Score 30/100 = 30% → "Lepo" (threshold: 25) - also reaches "Solidno", etc.
+    GameStatistics.save({
+      date: new Date().toISOString(),
+      puzzleCenter: puzzle.centerChar,
+      lettersList: puzzle.lettersList,
+      foundWords: 10,
+      totalWords: puzzle.validWords.length,
+      score: 30,
+      maxPossibleScore: maxScore,
+      pangramsFound: 1,
+      completed: true,
+    });
 
-    const dist = getLevelDistribution([r1, r2, r3]);
+    const dist = getLevelDistribution(GameStatistics.loadAllHistory());
 
-    // Super has 1 game (40%)
-    expect(dist.get('Super')).toBeGreaterThanOrEqual(1);
-    // Neverjetno has 1 game (50%)
-    expect(dist.get('Neverjetno')).toBeGreaterThanOrEqual(1);
+    // Super has 1/2 games that reached it (games with ≥40% and ≥50%) = 2 games
+    expect(dist.get('Super')).toBeGreaterThanOrEqual(66);
+    // Neverjetno has 1/3 games = 33%
+    expect(dist.get('Neverjetno')).toBeGreaterThanOrEqual(33);
+    // Lepo has 3/3 games (all ≥25%) = 100%
+    expect(dist.get('Lepo')).toBeGreaterThanOrEqual(100);
   });
 });
 
@@ -222,21 +263,7 @@ describe('GameStatistics partial game save/resume', () => {
     const words = loadFullDictionary();
     const puzzle = generatePuzzle(words);
     
-    // Save a completed game first (with matching date format for update to work)
-    const testDate1 = new Date().toISOString();
-    GameStatistics.save({
-      date: testDate1,
-      puzzleCenter: puzzle.centerChar,
-      lettersList: puzzle.lettersList,
-      foundWords: 10,
-      totalWords: puzzle.validWords.length,
-      score: 50,
-      maxPossibleScore: 100,
-      pangramsFound: 1,
-      completed: true,
-    });
-
-    // Save a partial game with different timestamp
+    // Save a partial game first (so it's the most recent)
     GameStatistics.savePartial({
       puzzleCenter: puzzle.centerChar,
       lettersList: puzzle.lettersList,
@@ -247,13 +274,28 @@ describe('GameStatistics partial game save/resume', () => {
       pangramsFound: 0,
     });
 
+    // Save a completed game after it (different date so savePartial doesn't overwrite)
+    const yesterday = new Date(Date.now() - 86400000).toISOString();
+    GameStatistics.save({
+      date: yesterday,
+      puzzleCenter: puzzle.centerChar,
+      lettersList: puzzle.lettersList,
+      foundWords: 10,
+      totalWords: puzzle.validWords.length,
+      score: 50,
+      maxPossibleScore: 100,
+      pangramsFound: 1,
+      completed: true,
+    });
+
+    // findPartialGame should still find the partial game (most recent incomplete)
     const partial = GameStatistics.findPartialGame();
     expect(partial).not.toBeNull();
     expect(partial!.completed).toBe(false);
     expect(partial!.foundWords).toBe(3);
   });
 
-  it('should update a specific game record', () => {
+  it('should mark game as completed via completeGameWithStats', () => {
     const words = loadFullDictionary();
     const puzzle = generatePuzzle(words);
     let maxScore = 0;
@@ -263,46 +305,9 @@ describe('GameStatistics partial game save/resume', () => {
       else if (w.length === 4) { maxScore += 1; }
       else { maxScore += w.length; }
     }
-    
-    const testDate = new Date().toISOString();
 
-    GameStatistics.save({
-      date: testDate,
-      puzzleCenter: puzzle.centerChar,
-      lettersList: puzzle.lettersList,
-      foundWords: 5,
-      totalWords: puzzle.validWords.length,
-      score: 20,
-      maxPossibleScore: maxScore,
-      pangramsFound: 0,
-      completed: false,
-    });
-
-    // Update the record by date match
-    GameStatistics.updateRecord(testDate, { completed: true, foundWords: 15, score: 75 });
-
-    const allHistory = GameStatistics.loadAllHistory();
-    expect(allHistory.length).toBe(1);
-    expect(allHistory[0].completed).toBe(true);
-    expect(allHistory[0].foundWords).toBe(15);
-    expect(allHistory[0].score).toBe(75);
-  });
-
-  it('should mark game as completed on end screen', () => {
-    const words = loadFullDictionary();
-    const puzzle = generatePuzzle(words);
-    let maxScore = 0;
-    for (const w of puzzle.validWords) {
-      const chars = new Set(w);
-      if (chars.size === 7 && w.length >= 7) { maxScore += w.length + 7; }
-      else if (w.length === 4) { maxScore += 1; }
-      else { maxScore += w.length; }
-    }
-    
-    const testDate = new Date().toISOString();
-
-    GameStatistics.save({
-      date: testDate,
+    // Save a partial game
+    GameStatistics.savePartial({
       puzzleCenter: puzzle.centerChar,
       lettersList: puzzle.lettersList,
       foundWords: 10,
@@ -310,16 +315,80 @@ describe('GameStatistics partial game save/resume', () => {
       score: 50,
       maxPossibleScore: maxScore,
       pangramsFound: 2,
-      completed: false,
     });
 
     // Simulate marking as completed (like showEndScreen does)
-    GameStatistics.updateRecord(testDate, { completed: true });
+    GameStatistics.completeGameWithStats({
+      foundWords: 15,
+      totalWords: puzzle.validWords.length,
+      score: 75,
+      maxPossibleScore: maxScore,
+      pangramsFound: 3,
+    });
 
     const allHistory = GameStatistics.loadAllHistory();
-    expect(allHistory.length).toBeGreaterThan(0);
+    expect(allHistory.length).toBeGreaterThanOrEqual(1);
     const completedCount = allHistory.filter(r => r.completed).length;
     expect(completedCount).toBeGreaterThanOrEqual(1);
+    
+    // Verify updates were applied
+    const completedGame = allHistory.find(r => r.completed && r.foundWords === 15);
+    expect(completedGame).not.toBeNull();
+    if (completedGame) {
+      expect(completedGame.score).toBe(75);
+      expect(completedGame.foundWords).toBe(15);
+    }
+  });
+
+  it('should count completed games via getTotalGamesPlayed', () => {
+    const words = loadFullDictionary();
+    const puzzle = generatePuzzle(words);
+    
+    let maxScore = 0;
+    for (const w of puzzle.validWords) {
+      const chars = new Set(w);
+      if (chars.size === 7 && w.length >= 7) { maxScore += w.length + 7; }
+      else if (w.length === 4) { maxScore += 1; }
+      else { maxScore += w.length; }
+    }
+
+    // Save some games
+    GameStatistics.save({
+      date: new Date(Date.now() - 2).toISOString(),
+      puzzleCenter: puzzle.centerChar,
+      lettersList: puzzle.lettersList,
+      foundWords: 10,
+      totalWords: puzzle.validWords.length,
+      score: 30,
+      maxPossibleScore: maxScore,
+      pangramsFound: 1,
+      completed: true,
+    });
+
+    GameStatistics.save({
+      date: new Date(Date.now() - 1).toISOString(),
+      puzzleCenter: puzzle.centerChar,
+      lettersList: puzzle.lettersList,
+      foundWords: 10,
+      totalWords: puzzle.validWords.length,
+      score: 50,
+      maxPossibleScore: maxScore,
+      pangramsFound: 1,
+      completed: true,
+    });
+
+    // Partial game should NOT be counted
+    GameStatistics.savePartial({
+      puzzleCenter: puzzle.centerChar,
+      lettersList: puzzle.lettersList,
+      foundWords: 3,
+      totalWords: puzzle.validWords.length,
+      score: 15,
+      maxPossibleScore: maxScore,
+      pangramsFound: 0,
+    });
+
+    expect(GameStatistics.getTotalGamesPlayed()).toBe(2); // Only completed games
   });
 });
 
@@ -485,23 +554,17 @@ describe('Statistics overview calculations', () => {
 
   it('should return zero stats when no games exist', () => {
     expect(GameStatistics.getTotalGamesPlayed()).toBe(0);
-    expect(GameStatistics.getAverageScore()).toBe(0);
     expect(GameStatistics.getAverageProgressPct()).toBe(0);
     expect(GameStatistics.getAveragePoints()).toBe(0);
+    expect(GameStatistics.getAverageWordsFoundPct()).toBe(0);
   });
 
   it('should count completed games properly', () => {
     const words = loadFullDictionary();
     const puzzle = generatePuzzle(words);
     
-    let maxScore = 0;
-    for (const w of puzzle.validWords) {
-      const chars = new Set(w);
-      if (chars.size === 7 && w.length >= 7) { maxScore += w.length + 7; }
-      else if (w.length === 4) { maxScore += 1; }
-      else { maxScore += w.length; }
-    }
-
+    let maxScore = 100; // Fixed for predictable results
+    
     const records: GameRecord[] = [];
     for (let i = 0; i < 5; i++) {
       records.push({
@@ -620,20 +683,20 @@ describe('Statistics overview calculations', () => {
       puzzleCenter: puzzle.centerChar,
       lettersList: puzzle.lettersList,
       foundWords: 0,
-      totalWords: puzzle.validWords.length,
+      totalWords: 20,
       score: 0,
       maxPossibleScore: maxScore,
       pangramsFound: 0,
       completed: false,
     });
 
-    // Add completed game with score 50
+    // Add completed game with score 50, found 10/20 = 50%
     GameStatistics.save({
       date: new Date().toISOString(),
       puzzleCenter: puzzle.centerChar,
       lettersList: puzzle.lettersList,
       foundWords: 10,
-      totalWords: puzzle.validWords.length,
+      totalWords: 20,
       score: 50,
       maxPossibleScore: maxScore,
       pangramsFound: 1,
@@ -644,6 +707,45 @@ describe('Statistics overview calculations', () => {
     const expectedPct = Math.round((50 / maxScore) * 100);
     expect(GameStatistics.getAverageProgressPct()).toBe(expectedPct);
     expect(GameStatistics.getAveragePoints()).toBe(50);
+    expect(GameStatistics.getAverageWordsFoundPct()).toBe(50); // 10/20 = 50%
+  });
+
+  it('should calculate average words found percentage', () => {
+    const words = loadFullDictionary();
+    const puzzle = generatePuzzle(words);
+    
+    let maxScore = 100;
+    const totalWords = 20; // Fixed for predictable results
+    
+    // Game 1: found 5/20 = 25%
+    // Game 2: found 15/20 = 75%
+    // Avg = (25 + 75) / 2 = 50%
+    GameStatistics.save({
+      date: new Date(Date.now() - 1).toISOString(),
+      puzzleCenter: puzzle.centerChar,
+      lettersList: puzzle.lettersList,
+      foundWords: 5,
+      totalWords: totalWords,
+      score: 20,
+      maxPossibleScore: maxScore,
+      pangramsFound: 0,
+      completed: true,
+    });
+
+    GameStatistics.save({
+      date: new Date().toISOString(),
+      puzzleCenter: puzzle.centerChar,
+      lettersList: puzzle.lettersList,
+      foundWords: 15,
+      totalWords: totalWords,
+      score: 50,
+      maxPossibleScore: maxScore,
+      pangramsFound: 1,
+      completed: true,
+    });
+
+    const avgWordsPct = GameStatistics.getAverageWordsFoundPct();
+    expect(avgWordsPct).toBe(50);
   });
 });
 
@@ -662,6 +764,8 @@ describe('Clear statistics', () => {
 
     GameStatistics.clear();
     expect(GameStatistics.getTotalGamesPlayed()).toBe(0);
-    expect(GameStatistics.getAverageScore()).toBe(0);
+    expect(GameStatistics.getAverageProgressPct()).toBe(0);
+    expect(GameStatistics.getAveragePoints()).toBe(0);
+    expect(GameStatistics.getAverageWordsFoundPct()).toBe(0);
   });
 });

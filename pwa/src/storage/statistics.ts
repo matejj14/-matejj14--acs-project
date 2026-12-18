@@ -33,15 +33,49 @@ export function getReachedLevel(percentage: number): string {
   return result;
 }
 
-/** Compute level distribution from completed game records. */
+/** Compute level distribution from completed game records as percentages. */
 export function getLevelDistribution(records: GameRecord[]): Map<string, number> {
   const dist = new Map<string, number>();
+  let completedCount = 0;
+
+  // Initialize all ranks to 0
+  for (const rank of RANKS) {
+    dist.set(rank.name, 0);
+  }
+
+  for (const r of records) {
+    if (!r.completed || r.maxPossibleScore === 0) continue;
+    completedCount++;
+  }
+
+  // Count how many games reached each level
+  const reachedAtLevel = new Map<string, number>();
+  for (const rank of RANKS) {
+    reachedAtLevel.set(rank.name, 0);
+  }
+
   for (const r of records) {
     if (!r.completed || r.maxPossibleScore === 0) continue;
     const pct = Math.round((r.score / r.maxPossibleScore) * 100);
-    const level = getReachedLevel(pct);
-    dist.set(level, (dist.get(level) ?? 0) + 1);
+    // Count this game as reaching its level AND all lower levels
+    for (const rank of RANKS) {
+      if (pct >= rank.threshold) {
+        reachedAtLevel.set(rank.name, (reachedAtLevel.get(rank.name) ?? 0) + 1);
+      } else {
+        break;
+      }
+    }
   }
+
+  // Convert to percentages based on completed count
+  for (const [level, count] of reachedAtLevel) {
+    if (completedCount > 0) {
+      dist.set(level, Math.round((count / completedCount) * 100));
+    } else {
+      dist.set(level, 0);
+    }
+  }
+
   return dist;
 }
 
@@ -63,36 +97,69 @@ export class GameStatistics {
   static savePartial(record: Partial<GameRecord>): void {
     try {
       const history = this.loadHistory();
-      // Try to find an existing partial game saved within the last minute
+      // Try to find an existing partial game saved within the last 5 minutes
       const recentIdx = history.findIndex(
-        r => !r.completed && (new Date(r.date).getTime() >= new Date(Date.now() - 60_000).getTime()),
+        r => !r.completed && (new Date(r.date).getTime() >= new Date(Date.now() - 5 * 60_000).getTime()),
       );
       if (recentIdx !== -1) {
         const partial: Partial<GameRecord> = {};
-        for (const key of Object.keys(record) as Array<keyof GameRecord>) {
+        const keys: Array<keyof GameRecord> = [
+          'puzzleCenter', 'lettersList', 'foundWords', 'totalWords',
+          'score', 'maxPossibleScore', 'pangramsFound', 'foundWordsList',
+        ];
+        for (const key of keys) {
+          if (key === 'date') continue; // never overwrite the date
           const value = record[key];
-          if (value === undefined || value === '') continue;
+          if (value === undefined || value === null) continue;
           if (Array.isArray(value)) {
-            if ((value as unknown[]).length > 0) partial[key] = value as any;
+            if ((value as unknown[]).length > 0) (partial as any)[key] = value;
           } else {
-            partial[key] = value as any;
+            (partial as any)[key] = value;
           }
         }
         history[recentIdx] = { ...history[recentIdx], ...partial };
       } else {
-        // New ongoing game
-        const fullRecord: GameRecord = {
-          date: new Date().toISOString(),
-          puzzleCenter: record.puzzleCenter ?? '',
-          lettersList: Array.isArray(record.lettersList) ? record.lettersList : [],
-          foundWords: record.foundWords ?? 0,
-          totalWords: record.totalWords ?? 0,
-          score: record.score ?? 0,
-          maxPossibleScore: record.maxPossibleScore ?? 0,
-          pangramsFound: record.pangramsFound ?? 0,
-          completed: false,
-        };
-        history.push(fullRecord);
+        // New ongoing game — use a stable date key for later matching
+        const today = new Date();
+        const dateKey = today.toISOString().split('T')[0]; // "2024-12-16"
+
+        // Check if there's already a record from today (from earlier in this session)
+        const existingTodayIdx = history.findIndex(r => {
+          const rDate = new Date(r.date).toISOString().split('T')[0];
+          return rDate === dateKey;
+        });
+
+        if (existingTodayIdx !== -1) {
+          const partial: Partial<GameRecord> = {};
+          const keys: Array<keyof GameRecord> = [
+            'puzzleCenter', 'lettersList', 'foundWords', 'totalWords',
+            'score', 'maxPossibleScore', 'pangramsFound', 'foundWordsList',
+          ];
+          for (const key of keys) {
+            if (key === 'date') continue;
+            const value = record[key];
+            if (value === undefined || value === null) continue;
+            if (Array.isArray(value)) {
+              if ((value as unknown[]).length > 0) (partial as any)[key] = value;
+            } else {
+              (partial as any)[key] = value;
+            }
+          }
+          history[existingTodayIdx] = { ...history[existingTodayIdx], ...partial };
+        } else {
+          const fullRecord: GameRecord = {
+            date: today.toISOString(),
+            puzzleCenter: record.puzzleCenter ?? '',
+            lettersList: Array.isArray(record.lettersList) ? record.lettersList : [],
+            foundWords: record.foundWords ?? 0,
+            totalWords: record.totalWords ?? 0,
+            score: record.score ?? 0,
+            maxPossibleScore: record.maxPossibleScore ?? 0,
+            pangramsFound: record.pangramsFound ?? 0,
+            completed: false,
+          };
+          history.push(fullRecord);
+        }
       }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
     } catch {
@@ -142,16 +209,38 @@ export class GameStatistics {
     }
   }
 
-  /** Update a specific game record in the history. */
-  static updateRecord(date: string, updates: Partial<GameRecord>): void {
+  /** Update the most recent incomplete game (used when marking a game as completed). */
+  static completeGame(): void {
     try {
       const data = localStorage.getItem(STORAGE_KEY);
       if (!data) return;
       const history: GameRecord[] = JSON.parse(data);
-      const idx = history.findIndex(r => r.date === date);
-      if (idx !== -1) {
-        history[idx] = { ...history[idx], ...updates };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+      // Find and mark the most recent incomplete game
+      for (let i = history.length - 1; i >= 0; i--) {
+        if (!history[i].completed && history[i].lettersList && history[i].lettersList.length > 0) {
+          history[i] = { ...history[i], completed: true };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+          return;
+        }
+      }
+    } catch {
+      // Silent fail
+    }
+  }
+
+  /** Update the most recent game record with final stats (used at end of game). */
+  static completeGameWithStats(completedRecord: Partial<GameRecord>): void {
+    try {
+      const data = localStorage.getItem(STORAGE_KEY);
+      if (!data) return;
+      const history: GameRecord[] = JSON.parse(data);
+      // Find and mark the most recent incomplete game, then update its stats
+      for (let i = history.length - 1; i >= 0; i--) {
+        if (!history[i].completed && history[i].lettersList && history[i].lettersList.length > 0) {
+          history[i] = { ...history[i], ...completedRecord, completed: true };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+          return;
+        }
       }
     } catch {
       // Silent fail
@@ -164,21 +253,8 @@ export class GameStatistics {
       const data = localStorage.getItem(STORAGE_KEY);
       if (!data) return 0;
       const history: GameRecord[] = JSON.parse(data);
-      return history.length;
-    } catch {
-      return 0;
-    }
-  }
-
-  /** Calculate average score from history. */
-  static getAverageScore(): number {
-    try {
-      const data = localStorage.getItem(STORAGE_KEY);
-      if (!data) return 0;
-      const history: GameRecord[] = JSON.parse(data);
-      if (history.length === 0) return 0;
-      const total = history.reduce((sum, r) => sum + r.score, 0);
-      return Math.round(total / history.length);
+      // Count only completed games
+      return history.filter(r => r.completed).length;
     } catch {
       return 0;
     }
@@ -186,7 +262,7 @@ export class GameStatistics {
 
   /** Calculate average progress percentage from completed games. */
   static getAverageProgressPct(): number {
-    const completed = GameStatistics.loadAllHistory().filter(r => r.completed && r.maxPossibleScore > 0);
+    const completed = this.loadAllHistory().filter(r => r.completed && r.maxPossibleScore > 0);
     if (completed.length === 0) return 0;
     const total = completed.reduce((sum, r) => sum + Math.round((r.score / r.maxPossibleScore) * 100), 0);
     return Math.round(total / completed.length);
@@ -194,9 +270,17 @@ export class GameStatistics {
 
   /** Calculate average points from completed games. */
   static getAveragePoints(): number {
-    const completed = GameStatistics.loadAllHistory().filter(r => r.completed && r.maxPossibleScore > 0);
+    const completed = this.loadAllHistory().filter(r => r.completed && r.maxPossibleScore > 0);
     if (completed.length === 0) return 0;
     const total = completed.reduce((sum, r) => sum + r.score, 0);
+    return Math.round(total / completed.length);
+  }
+
+  /** Calculate average word found percentage from completed games. */
+  static getAverageWordsFoundPct(): number {
+    const completed = this.loadAllHistory().filter(r => r.completed && r.totalWords > 0);
+    if (completed.length === 0) return 0;
+    const total = completed.reduce((sum, r) => sum + Math.round((r.foundWords / r.totalWords) * 100), 0);
     return Math.round(total / completed.length);
   }
 

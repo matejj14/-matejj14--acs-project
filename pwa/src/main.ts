@@ -95,12 +95,12 @@ function createNewPuzzle(): void {
   gameView.renderHoneycomb(puzzle);
   gameView.renderCurrentWord('');
   gameView.renderScore(0, 'Začetnik', 0);
-  gameView.renderFoundWords(scoreManager!.foundWords, 0);
+  gameView.renderFoundWords(scoreManager!.foundWords, puzzle.validWords.length);
   gameView.clearFeedback();
 
-  // Clean hash
-  if (window.location.hash === '#stats' || window.location.hash === '#game') {
-    history.replaceState(null, '', '#');
+  // Ensure we're on the correct path (not on /statistika)
+  if (window.location.pathname !== '/') {
+    history.replaceState(null, '', '/');
   }
 }
 
@@ -141,9 +141,9 @@ function loadPartialGame(record: GameRecord): void {
   gameView.renderFoundWords(scoreManager!.foundWords, puzzle.validWords.length);
   gameView.clearFeedback();
 
-  // Clean hash
-  if (window.location.hash === '#stats' || window.location.hash === '#game') {
-    history.replaceState(null, '', '#');
+  // Ensure we're on the correct path
+  if (window.location.pathname !== '/') {
+    history.replaceState(null, '', '/');
   }
 }
 
@@ -254,17 +254,14 @@ function showEndScreen(): void {
   isViewingEndScreen = true;
 
   // Mark the partial game as completed and save final state
-  GameStatistics.updateRecord(
-    new Date().toISOString(),
-    {
-      completed: true,
-      foundWords: scoreManager.foundWords.size,
-      totalWords: puzzle.validWords.length,
-      score: scoreManager.totalPoints,
-      maxPossibleScore: scoreManager.maxPossibleScore(),
-      pangramsFound: scoreManager.pangramCount,
-    }
-  );
+  // Use the helper that finds by date (not exact timestamp) to avoid mismatch issues
+  GameStatistics.completeGameWithStats({
+    foundWords: scoreManager.foundWords.size,
+    totalWords: puzzle.validWords.length,
+    score: scoreManager.totalPoints,
+    maxPossibleScore: scoreManager.maxPossibleScore(),
+    pangramsFound: scoreManager.pangramCount,
+  });
 
   const level = getReachedLevel(scoreManager.progressPercentage);
 
@@ -281,11 +278,50 @@ function showEndScreen(): void {
 
 function showStats(): void {
   const totalGames = GameStatistics.getTotalGamesPlayed();
-  const avgPct = GameStatistics.getAverageProgressPct();
+  const avgWordsPct = GameStatistics.getAverageWordsFoundPct();
   const avgPoints = GameStatistics.getAveragePoints();
   statsView.build();
-  statsView.renderOverview(totalGames, avgPct, avgPoints);
+  statsView.renderOverview(totalGames, avgWordsPct, avgPoints);
   statsView.renderHistory(GameStatistics.loadAllHistory());
+
+  // Navigate to /statistika
+  history.pushState({ view: 'stats' }, '', '/statistika');
+}
+
+/** Switch from stats view back to the game view. */
+function goToGame(): void {
+  isGameActive = true;
+  isViewingEndScreen = false;
+
+  // Hide stats, show game container
+  const statsContainer = document.getElementById('statsContainer');
+  if (statsContainer) statsContainer.style.display = 'none';
+
+  gameView.showLoading();
+  gameView.showGame();
+
+  // Navigate to /
+  history.pushState({ view: 'game' }, '', '/');
+
+  // Start or resume the game
+  const partial = GameStatistics.findPartialGame();
+  if (partial) {
+    loadPartialGame(partial);
+    showToast({ message: 'Nadaljuješ s shranjeno igro.', type: 'info' });
+  } else if (!isGameActive || !puzzle) {
+    createNewPuzzle();
+  }
+}
+
+function resumeGameByDate(dateStr: string): void {
+  const partialGame = GameStatistics.loadAllHistory().find((r: GameRecord) => r.date === dateStr);
+  if (partialGame) {
+    loadPartialGame(partialGame);
+    showToast({ message: 'Nadaljuješ s shranjeno igro.', type: 'info' });
+  } else {
+    showToast({ message: 'Ni mogoče najti shranjene igre.', type: 'error' });
+    goToGame();
+  }
 }
 
 // ==================== Keyboard Handler ====================
@@ -336,35 +372,67 @@ function setupOnlineDetection(): void {
   window.addEventListener('offline', updateStatus);
 }
 
-// ==================== Hash-based Routing ====================
+// ==================== Path-based Routing ====================
 
-function handleHashChange(): void {
-  const hash = window.location.hash;
+/** Determine current view from the URL path. */
+function getCurrentView(): 'game' | 'stats' {
+  const path = window.location.pathname;
+  if (path === '/statistika') return 'stats';
+  return 'game';
+}
 
-  if (hash === '#stats') {
-    showStats();
-  } else if (hash.startsWith('#resume:')) {
-    // Resume a partial game by date
-    const dateStr = decodeURIComponent(hash.slice(8));
-    const partialGame = GameStatistics.loadAllHistory().find((r: GameRecord) => r.date === dateStr);
-    if (partialGame) {
-      loadPartialGame(partialGame);
-    } else {
-      showToast({ message: 'Ni mogoče najti shranjene igre.', type: 'error' });
-      createNewPuzzle();
+/** Check if the path is a resume route like /resume:DATE */
+function getResumeDate(): string | null {
+  const path = window.location.pathname;
+  if (path.startsWith('/resume:')) {
+    return decodeURIComponent(path.slice(8));
+  }
+  return null;
+}
+
+/** Toggle between game and stats containers based on current path. */
+function handlePathChange(): void {
+  // Check for resume route first
+  const resumeDate = getResumeDate();
+  if (resumeDate) {
+    resumeGameByDate(resumeDate);
+    return;
+  }
+
+  const view = getCurrentView();
+
+  if (view === 'stats') {
+    // Show stats container, hide game container
+    const gameContainer = document.getElementById('app');
+    const statsContainer = document.getElementById('statsContainer');
+    if (gameContainer) gameContainer.style.display = 'none';
+    if (statsContainer) {
+      statsContainer.style.display = 'block';
+      showStats();
     }
   } else {
+    // Show game container, hide stats container
+    const gameContainer = document.getElementById('app');
+    const statsContainer = document.getElementById('statsContainer');
+    if (gameContainer) {
+      gameContainer.style.display = 'block';
+    }
+    if (statsContainer) statsContainer.style.display = 'none';
+
     // Default to game view — check for partial games first
+    if (isGameActive && !isViewingEndScreen) {
+      // Already on a game — just make sure the game screen is visible
+      gameView.showGame();
+      return;
+    }
     const partial = GameStatistics.findPartialGame();
     if (partial) {
       loadPartialGame(partial);
       showToast({ message: 'Nadaljuješ s shranjeno igro.', type: 'info' });
     } else {
-      if (!isGameActive && !puzzle) {
-        createNewPuzzle();
-      }
-      gameView.showGame();
+      createNewPuzzle();
     }
+    gameView.showGame();
   }
 }
 
@@ -377,9 +445,16 @@ async function initApp(): Promise<void> {
     return;
   }
 
-  // Initialize UI modules
-  gameView.init(containerEl);
-  statsView.init(containerEl);
+  const statsContainerEl = document.getElementById('statsContainer');
+  if (statsContainerEl) {
+    // Initialize UI modules with their respective containers
+    gameView.init(containerEl);
+    statsView.init(statsContainerEl);
+  } else {
+    // Fallback: use same container for both
+    gameView.init(containerEl);
+    statsView.init(containerEl);
+  }
 
   // Setup callbacks for game view letter buttons
   gameView.setCallbacks({
@@ -391,10 +466,13 @@ async function initApp(): Promise<void> {
     onStats: showStats,
   });
 
+  // Set up navigation callbacks for stats view
+  statsView.setOnBackToGame(goToGame);
+
   // Setup callback for resuming a partial game from stats view
   const resumePartial = (date: string) => {
-    history.pushState({ resume: date }, '', `#resume:${encodeURIComponent(date)}`);
-    handleHashChange();
+    history.pushState({ resume: date }, '', `/resume:${encodeURIComponent(date)}`);
+    handlePathChange();
   };
   statsView.setResumeCallback(resumePartial);
 
@@ -404,14 +482,16 @@ async function initApp(): Promise<void> {
   // Online/offline detection
   setupOnlineDetection();
 
-  // Hash-based routing
-  window.addEventListener('hashchange', handleHashChange);
+  // Listen for path changes (back/forward buttons)
+  window.addEventListener('popstate', () => {
+    handlePathChange();
+  });
 
   // Load dictionary and start the game
   const loaded = await loadDictionary();
   if (loaded) {
     createNewPuzzle();
-    handleHashChange(); // Check initial hash
+    handlePathChange(); // Check initial path
   } else {
     // If dictionary fails to load, show an error message in the container
     containerEl.innerHTML = `

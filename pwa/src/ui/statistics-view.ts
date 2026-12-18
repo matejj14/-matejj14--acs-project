@@ -3,13 +3,20 @@
 import { GameRecord, getLevelDistribution } from '../storage/statistics.js';
 
 let container: HTMLElement;
+let onBackToGame: (() => void) | null = null;
 let resumeCallback: ((date: string) => void) | null = null;
+
+/** Set the callback for navigating back to the game. */
+export function setOnBackToGame(cb: () => void): void {
+  onBackToGame = cb;
+}
 
 /** Set the callback for resuming a partial game from stats view. */
 export function setResumeCallback(cb: (date: string) => void): void {
   resumeCallback = cb;
 }
 
+/** Initialize the statistics view. Call once before using other methods. */
 export function init(containerEl: HTMLElement): void {
   container = containerEl;
 }
@@ -20,14 +27,14 @@ export function build(): void {
   container.innerHTML = `
     <div class="stats-view">
       <div class="stats-header">
-        <h2 class="stats-title">📊 Statistika iger</h2>
+        <h2 class="stats-title">Statistics</h2>
       </div>
       <div id="statsOverview"></div>
       <div id="levelDistribution" style="display:none;"></div>
       <h3 class="end-section-title">Zadnje igre</h3>
       <div id="gameHistory"></div>
       <div class="action-buttons" style="margin-top: var(--spacing-lg);">
-        <button class="btn primary" id="backToGameBtn">← Nazaj na igro</button>
+        <button class="btn primary" id="backToGameBtn">Back to game</button>
       </div>
     </div>
   `;
@@ -36,13 +43,15 @@ export function build(): void {
   const backBtn = document.getElementById('backToGameBtn');
   if (backBtn) {
     backBtn.addEventListener('click', () => {
-      history.pushState(null, '', '#');
+      if (onBackToGame) {
+        onBackToGame();
+      }
     });
   }
 }
 
 /** Render the stats overview. */
-export function renderOverview(totalGames: number, avgPct: number, avgPoints: number): void {
+export function renderOverview(totalGames: number, avgWordsPct: number, avgPoints: number): void {
   const overview = document.getElementById('statsOverview');
   if (!overview) return;
 
@@ -50,38 +59,32 @@ export function renderOverview(totalGames: number, avgPct: number, avgPoints: nu
     <div class="end-stats-wide">
       <div class="stat-card">
         <div class="stat-value">${totalGames}</div>
-        <div class="stat-label">Igranje iger</div>
+        <div class="stat-label">Igrane igre</div>
       </div>
       <div class="stat-card">
-        <div class="stat-value">${avgPct}%</div>
-        <div class="stat-label">Povpr. dosežek</div>
+        <div class="stat-value">${avgWordsPct}%</div>
+        <div class="stat-label">Povpr. besed</div>
       </div>
       <div class="stat-card">
         <div class="stat-value">${avgPoints}</div>
-        <div class="stat-label">Povpr. točke</div>
+        <div class="stat-label">Povpr. točk</div>
       </div>
     </div>
   `;
 }
 
-/** Render level distribution bar chart. */
-export function renderLevelDistribution(dist: Map<string, number>, totalGames: number): void {
-  const container = document.getElementById('levelDistribution');
-  if (!container) return;
+/** Render level distribution bar chart — shows ALL levels, even those with 0%. */
+export function renderLevelDistribution(dist: Map<string, number>): void {
+  const containerEl = document.getElementById('levelDistribution');
+  if (!containerEl) return;
 
-  // Only show if there are enough games to be meaningful
-  if (totalGames < 3) {
-    container.style.display = 'none';
-    return;
-  }
-
-  // Show all ranks even if 0% — sorted by threshold
-  const rankOrder = ['Začetnik', 'Dober začetek', 'Napredovanje', 'Dobro', 'Solidno', 
+  // Show all ranks — sorted by threshold order
+  const rankOrder = ['Začetnik', 'Dober začetek', 'Napredovanje', 'Dobro', 'Solidno',
                      'Lepo', 'Super', 'Neverjetno', 'Genialno', 'Čebelar'];
 
-  let maxCount = 0;
-  for (const [, c] of dist) {
-    if (c > maxCount) maxCount = c;
+  let maxPercent = 0;
+  for (const [, p] of dist) {
+    if (p > maxPercent) maxPercent = p;
   }
 
   let html = '<div class="level-distribution">';
@@ -89,25 +92,21 @@ export function renderLevelDistribution(dist: Map<string, number>, totalGames: n
   html += '<div class="level-bars">';
 
   for (const rankName of rankOrder) {
-    const count = dist.get(rankName) ?? 0;
-    if (totalGames > 0 && maxCount > 0) {
-      const pct = Math.round((count / Math.max(maxCount, 1)) * 100);
-      const displayPct = totalGames > 0 ? Math.round((count / totalGames) * 100) : 0;
-      html += `
-        <div class="level-bar-row">
-          <span class="level-name">${rankName}</span>
-          <div class="level-bar-track">
-            <div class="level-bar-fill" style="width: ${pct}%;" title="${count}x (${displayPct}%)"></div>
-          </div>
-          <span class="level-count">${count}x</span>
-        </div>
-      `;
-    }
+    const pct = dist.get(rankName) ?? 0;
+    // Scale the bar relative to the max percentage shown
+    const barWidth = maxPercent > 0 ? Math.round((pct / maxPercent) * 100) : 0;
+    html += '<div class="level-bar-row">';
+    html += `<span class="level-name">${rankName}</span>`;
+    html += '<div class="level-bar-track">';
+    html += `<div class="level-bar-fill" style="width: ${barWidth}%;" title="${pct}%"></div>`;
+    html += '</div>';
+    html += `<span class="level-count">${pct}%</span>`;
+    html += '</div>';
   }
 
   html += '</div></div>';
-  container.innerHTML = html;
-  container.style.display = 'block';
+  containerEl.innerHTML = html;
+  containerEl.style.display = 'block';
 }
 
 /** Render the game history list. */
@@ -119,10 +118,10 @@ export function renderHistory(records: GameRecord[]): void {
 
   if (records.length === 0) {
     historyEl.innerHTML = '<p style="color: var(--color-hint); text-align: center;">Še ni zabeleženih iger.</p>';
-  // Also render level distribution as empty state
-  renderLevelDistribution(new Map(), 0);
-  return;
-}
+    // Show level distribution as empty state
+    renderLevelDistribution(new Map());
+    return;
+  }
 
   // Show last 20 games (most recent first)
   const displayRecords = records.slice().reverse();
@@ -149,17 +148,18 @@ export function renderHistory(records: GameRecord[]): void {
     // Header with date and letters
     const header = document.createElement('div');
     header.className = 'history-card-header';
-    
+
     let lettersHtml = '';
     if (record.lettersList && record.lettersList.length > 0) {
       lettersHtml = `<span class="history-letters">Črke: ${record.lettersList.join(', ')}</span>`;
     }
 
-    header.innerHTML = `
+    const headerHTML = `
       <span class="history-date">${dateStr} ${timeStr}</span>
       ${lettersHtml}
       ${record.completed ? '' : '<span class="history-partial-badge">Shranjeno</span>'}
     `;
+    header.innerHTML = headerHTML;
     card.appendChild(header);
 
     // Stats row
@@ -167,16 +167,16 @@ export function renderHistory(records: GameRecord[]): void {
     statsRow.className = 'history-card-stats';
 
     if (record.completed) {
-      const pct = record.maxPossibleScore > 0 ? Math.round((record.score / record.maxPossibleScore) * 100) : 0;
+      const wordsPct = record.totalWords > 0 ? Math.round((record.foundWords / record.totalWords) * 100) : 0;
       statsRow.innerHTML = `
-        <span class="history-stat">${record.foundWords}/${record.totalWords} besed</span>
-        <span class="history-stat">${pct}%</span>
-        <span class="history-stat-score">${record.score} točk</span>
+        <span class="history-stat">${wordsPct}% (${record.foundWords}/${record.totalWords} besed)</span>
+        <span class="history-stat-score">${record.score}/${record.maxPossibleScore} točk</span>
       `;
     } else {
+      const wordsPct = record.totalWords > 0 ? Math.round((record.foundWords / record.totalWords) * 100) : 0;
       statsRow.innerHTML = `
-        <span class="history-stat">${record.foundWords}/${record.totalWords} besed</span>
-        <span class="history-stat-score">${record.score} / ${record.maxPossibleScore} točk</span>
+        <span class="history-stat">${wordsPct}% (${record.foundWords}/${record.totalWords} besed)</span>
+        <span class="history-stat-score">${record.score}/${record.maxPossibleScore} točk</span>
       `;
     }
 
@@ -199,9 +199,6 @@ export function renderHistory(records: GameRecord[]): void {
       resumeBtn.addEventListener('click', () => {
         if (resumeCallback) {
           resumeCallback(record.date);
-        } else {
-          // Fallback to direct navigation
-          history.pushState(null, '', `#resume:${encodeURIComponent(record.date)}`);
         }
       });
       card.appendChild(resumeBtn);
@@ -212,5 +209,5 @@ export function renderHistory(records: GameRecord[]): void {
 
   // Also render level distribution
   const dist = getLevelDistribution(records);
-  renderLevelDistribution(dist, records.length);
+  renderLevelDistribution(dist);
 }
