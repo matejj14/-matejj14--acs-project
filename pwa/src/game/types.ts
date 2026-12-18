@@ -31,22 +31,23 @@ export interface Rank {
   totalDots: number;  // how many dots in the progress indicator
 }
 
+/** All rank definitions — exported for use in statistics module. */
+export const RANKS = [
+  { name: 'Začetnik',          threshold: 0   },
+  { name: 'Dober začetek',     threshold: 2   },
+  { name: 'Napredovanje',      threshold: 5   },
+  { name: 'Dobro',            threshold: 8   },
+  { name: 'Solidno',          threshold: 15  },
+  { name: 'Lepo',             threshold: 25  },
+  { name: 'Super',            threshold: 40  },
+  { name: 'Neverjetno',       threshold: 50  },
+  { name: 'Genialno',         threshold: 70  },
+  { name: 'Čebelar',          threshold: 100 },
+] as const;
+
 /** Get the rank label for a given progress percentage. */
 export function getRankLabel(percentage: number): string {
-  const RANKS = [
-    { name: 'Začetnik',          threshold: 0   },
-    { name: 'Dober začetek',     threshold: 2   },
-    { name: 'Napredovanje',      threshold: 5   },
-    { name: 'Dobro',            threshold: 8   },
-    { name: 'Solidno',          threshold: 15  },
-    { name: 'Lepo',             threshold: 25  },
-    { name: 'Super',            threshold: 40  },
-    { name: 'Neverjetno',       threshold: 50  },
-    { name: 'Genialno',         threshold: 70  },
-    { name: 'Čebelar',          threshold: 100 },
-  ];
-
-  let result = RANKS[0].name;
+  let result: string = RANKS[0].name;
   for (const rank of RANKS) {
     if (percentage >= rank.threshold) {
       result = rank.name;

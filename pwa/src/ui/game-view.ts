@@ -89,6 +89,7 @@ function buildStructure(): void {
     <!-- End Screen (full-width centered summary) -->
     <div id="endScreen" style="display:none;">
       <h2 class="end-title">Konec igre</h2>
+      <div id="endLevelInfo"></div>
       <div class="end-score-val" id="endScore"></div>
 
       <div class="end-stats-grid">
@@ -98,11 +99,14 @@ function buildStructure(): void {
         <div class="stat-box"><div class="val" id="endMaxScore"></div><div class="lbl">Maks. točke</div></div>
       </div>
 
+      <!-- All possible pangrams and discovered ones -->
+      <h3 class="end-section-title">Pangrami</h3>
+      <div id="pangramSection"></div>
+
       <h3 class="end-group-title">Besede po dolžini</h3>
       <div id="endWordGroups"></div>
 
       <div class="action-buttons" style="margin-top:var(--spacing-lg);">
-        <button class="btn" data-action2="stats">📊 Statistika</button>
         <button class="btn primary" data-action2="new-game">🔄 Nova uganka</button>
       </div>
     </div>
@@ -123,6 +127,8 @@ function buildStructure(): void {
     maxWords:     document.getElementById('endMaxWords')!,
     maxScore:     document.getElementById('endMaxScore')!,
     wordGroups:   document.getElementById('endWordGroups')!,
+    levelInfo:    document.getElementById('endLevelInfo'),
+    pangramSection: document.getElementById('pangramSection'),
   };
 
   // Action buttons
@@ -329,8 +335,8 @@ function renderRank(label: string, progressPct: number): void {
 export function showFeedback(message: string, type: 'success' | 'error' | 'pangram'): void {
   feedbackArea.innerHTML = `<span class="feedback-msg ${type}">${message}</span>`;
   setTimeout(() => {
-    const el = feedbackArea.querySelector('.feedback-msg');
-    if (el) { (el as HTMLElement).style.opacity = '0'; (el as HTMLElement).style.transition = 'opacity 0.3s'; }
+    const e = feedbackArea.querySelector('.feedback-msg');
+    if (e) { (e as HTMLElement).style.opacity = '0'; (e as HTMLElement).style.transition = 'opacity 0.3s'; }
     setTimeout(() => { if (feedbackArea.querySelector('.feedback-msg')) feedbackArea.innerHTML = ''; }, 300);
   }, 1800);
 }
@@ -338,7 +344,14 @@ export function showFeedback(message: string, type: 'success' | 'error' | 'pangr
 export function clearFeedback(): void { feedbackArea.innerHTML = ''; }
 
 /** Render end-of-game summary. */
-export function renderEndScreen(score: number, foundWords: Map<string, FoundWordEntry>, maxWords: number, maxScore: number): void {
+export function renderEndScreen(
+  score: number,
+  foundWords: Map<string, FoundWordEntry>,
+  maxWords: number,
+  maxScore: number,
+  levelReached?: string,
+  allPangrams?: string[],
+): void {
   const es = (window as any).__endScreenElements;
   if (!es) return;
 
@@ -348,6 +361,50 @@ export function renderEndScreen(score: number, foundWords: Map<string, FoundWord
   (es.pangramCount as HTMLElement).textContent = String(pangrams);
   (es.maxWords     as HTMLElement).textContent = String(maxWords);
   (es.maxScore     as HTMLElement).textContent = String(maxScore);
+
+  // Show level reached
+  if (es.levelInfo && levelReached) {
+    const pct = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
+    (es.levelInfo as HTMLElement).innerHTML = `
+      <div class="end-level-reached">
+        <span>Dosegel/a si raven:</span>
+        <strong>${levelReached}</strong> (${pct}% doseženo)
+      </div>
+    `;
+  }
+
+  // Show pangrams section
+  if (es.pangramSection && allPangrams) {
+    const foundSet = new Set(foundWords.keys());
+    let html = '<div class="end-pangram-list">';
+    
+    // Found pangrams
+    html += '<div class="pangram-category"><span class="pangram-label-found">Najdeni pangrami:</span><div class="pangram-chips found-pangrams">';
+    for (const w of allPangrams) {
+      if (foundSet.has(w)) {
+        html += `<span class="end-chip pangram">${w} ★</span>`;
+      }
+    }
+    html += '</div></div>';
+    
+    // Undiscovered pangrams
+    const undiscovered = allPangrams.filter(w => !foundSet.has(w));
+    if (undiscovered.length > 0) {
+      html += '<div class="pangram-category"><span class="pangram-label-possible">Mogoči pangrami:</span><div class="pangram-chips possible-pangrams">';
+      for (const w of undiscovered) {
+        html += `<span class="end-chip undiscovered">${w}</span>`;
+      }
+      html += '</div></div>';
+    } else if (undiscovered.length === 0 && allPangrams.length > 0) {
+      // All pangrams found!
+      const allFound = allPangrams.filter(w => foundSet.has(w)).length;
+      if (allFound === allPangrams.length) {
+        html += '<div class="pangram-category"><span class="pangram-label-all-found">★ Vsi pangrami najdeni! 🎉</span></div>';
+      }
+    }
+    html += '</div>';
+    (es.pangramSection as HTMLElement).innerHTML = html;
+  }
 
   // Group by length
   const groups = new Map<number, Array<{ word: string; pangram: boolean }>>();

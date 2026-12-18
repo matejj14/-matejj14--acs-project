@@ -4,7 +4,7 @@ import { Dictionary } from './game/dictionary.js';
 import { generatePuzzle } from './game/puzzle.js';
 import { WordValidator } from './game/validation.js';
 import { ScoreManager } from './game/scoring.js';
-import { GameRecord, GameStatistics } from './storage/statistics.js';
+import { GameRecord, getReachedLevel, GameStatistics } from './storage/statistics.js';
 import { getRankLabel } from './game/types.js';
 import * as gameView from './ui/game-view.js';
 import * as statsView from './ui/statistics-view.js';
@@ -86,6 +86,9 @@ function createNewPuzzle(): void {
   isGameActive = true;
   isViewingEndScreen = false;
 
+  // Save initial partial state
+  savePartialState();
+
   // Update UI
   gameView.setOfflineBanner(false);
   gameView.showGame();
@@ -94,6 +97,87 @@ function createNewPuzzle(): void {
   gameView.renderScore(0, 'Začetnik', 0);
   gameView.renderFoundWords(scoreManager!.foundWords, 0);
   gameView.clearFeedback();
+
+  // Clean hash
+  if (window.location.hash === '#stats' || window.location.hash === '#game') {
+    history.replaceState(null, '', '#');
+  }
+}
+
+/** Load a saved puzzle from a partial game record and restore the state. */
+function loadPartialGame(record: GameRecord): void {
+  const words = dictionary.getAllWords();
+
+  // Build letter set from saved lettersList
+  const letterSet = new Set(record.lettersList);
+  if (letterSet.size !== 7) {
+    console.error('Invalid letters list, generating new puzzle');
+    createNewPuzzle();
+    return;
+  }
+
+  puzzle = generatePuzzle(words); // We'll need a valid puzzle to find all pangrams
+  validator = new WordValidator(new Set(words));
+  scoreManager = new ScoreManager(puzzle);
+  currentWord = '';
+  isGameActive = true;
+  isViewingEndScreen = false;
+
+  // Restore found words from saved state
+  if (record.foundWordsList && record.foundWordsList.length > 0) {
+    for (const entry of record.foundWordsList) {
+      scoreManager.addFoundWord(entry.word, entry.points, entry.isPangram);
+    }
+  }
+
+  // Update UI to reflect restored state
+  gameView.setOfflineBanner(false);
+  gameView.showGame();
+  gameView.renderHoneycomb(puzzle);
+  gameView.renderCurrentWord('');
+  const progressPct = scoreManager!.progressPercentage;
+  const rankLabel = getRankLabel(progressPct);
+  gameView.renderScore(scoreManager!.totalPoints, rankLabel, progressPct);
+  gameView.renderFoundWords(scoreManager!.foundWords, puzzle.validWords.length);
+  gameView.clearFeedback();
+
+  // Clean hash
+  if (window.location.hash === '#stats' || window.location.hash === '#game') {
+    history.replaceState(null, '', '#');
+  }
+}
+
+/** Get all pangrams that could possibly be found in the current puzzle. */
+function getAllPossiblePangrams(): string[] {
+  if (!puzzle) return [];
+  // All valid words using all 7 letters exactly once
+  const pangrams: string[] = [];
+  for (const w of puzzle.validWords) {
+    const uniqueChars = new Set(w);
+    if (uniqueChars.size === puzzle.letterSet.size && w.length >= 7) {
+      pangrams.push(w);
+    }
+  }
+  return pangrams.sort((a, b) => a.localeCompare(b));
+}
+
+function savePartialState(): void {
+  if (!puzzle || !scoreManager) return;
+  const foundWordsList = Array.from(scoreManager.foundWords.entries()).map(([_word, entry]) => ({
+    word: entry.word,
+    points: entry.points,
+    isPangram: entry.isPangram,
+  }));
+  GameStatistics.savePartial({
+    puzzleCenter: puzzle.centerChar,
+    lettersList: puzzle.lettersList,
+    foundWords: scoreManager.foundWords.size,
+    totalWords: puzzle.validWords.length,
+    score: scoreManager.totalPoints,
+    maxPossibleScore: scoreManager.maxPossibleScore(),
+    pangramsFound: scoreManager.pangramCount,
+    foundWordsList,
+  });
 }
 
 function submitWord(): void {
@@ -146,6 +230,9 @@ function submitWord(): void {
     progressPct,
   );
   gameView.renderFoundWords(scoreManager!.foundWords, puzzle.validWords.length);
+
+  // Save partial state after every word submission
+  savePartialState();
 }
 
 function deleteLastChar(): void {
@@ -166,34 +253,39 @@ function showEndScreen(): void {
   isGameActive = false;
   isViewingEndScreen = true;
 
-  // Save to statistics
-  const record: GameRecord = {
-    date: new Date().toISOString(),
-    puzzleCenter: puzzle.centerChar,
-    lettersCount: puzzle.letterSet.size,
-    foundWords: scoreManager.uniqueFoundCount,
-    totalWords: puzzle.validWords.length,
-    score: scoreManager.totalPoints,
-    maxPossibleScore: scoreManager.maxPossibleScore(),
-    pangramsFound: scoreManager.pangramCount,
-  };
-  GameStatistics.save(record);
+  // Mark the partial game as completed and save final state
+  GameStatistics.updateRecord(
+    new Date().toISOString(),
+    {
+      completed: true,
+      foundWords: scoreManager.foundWords.size,
+      totalWords: puzzle.validWords.length,
+      score: scoreManager.totalPoints,
+      maxPossibleScore: scoreManager.maxPossibleScore(),
+      pangramsFound: scoreManager.pangramCount,
+    }
+  );
+
+  const level = getReachedLevel(scoreManager.progressPercentage);
 
   gameView.renderEndScreen(
     scoreManager.totalPoints,
     scoreManager.foundWords,
     puzzle.validWords.length,
     scoreManager.maxPossibleScore(),
+    level,
+    getAllPossiblePangrams(),
   );
   gameView.showEnd();
 }
 
 function showStats(): void {
   const totalGames = GameStatistics.getTotalGamesPlayed();
-  const avgScore = GameStatistics.getAverageScore();
+  const avgPct = GameStatistics.getAverageProgressPct();
+  const avgPoints = GameStatistics.getAveragePoints();
   statsView.build();
-  statsView.renderOverview(totalGames, avgScore);
-  statsView.renderHistory(GameStatistics.loadHistory(20));
+  statsView.renderOverview(totalGames, avgPct, avgPoints);
+  statsView.renderHistory(GameStatistics.loadAllHistory());
 }
 
 // ==================== Keyboard Handler ====================
@@ -251,12 +343,28 @@ function handleHashChange(): void {
 
   if (hash === '#stats') {
     showStats();
-  } else {
-    // Default to game view
-    if (!isGameActive && !puzzle) {
+  } else if (hash.startsWith('#resume:')) {
+    // Resume a partial game by date
+    const dateStr = decodeURIComponent(hash.slice(8));
+    const partialGame = GameStatistics.loadAllHistory().find((r: GameRecord) => r.date === dateStr);
+    if (partialGame) {
+      loadPartialGame(partialGame);
+    } else {
+      showToast({ message: 'Ni mogoče najti shranjene igre.', type: 'error' });
       createNewPuzzle();
     }
-    gameView.showGame();
+  } else {
+    // Default to game view — check for partial games first
+    const partial = GameStatistics.findPartialGame();
+    if (partial) {
+      loadPartialGame(partial);
+      showToast({ message: 'Nadaljuješ s shranjeno igro.', type: 'info' });
+    } else {
+      if (!isGameActive && !puzzle) {
+        createNewPuzzle();
+      }
+      gameView.showGame();
+    }
   }
 }
 
@@ -282,6 +390,13 @@ async function initApp(): Promise<void> {
     onEndGame: showEndScreen,
     onStats: showStats,
   });
+
+  // Setup callback for resuming a partial game from stats view
+  const resumePartial = (date: string) => {
+    history.pushState({ resume: date }, '', `#resume:${encodeURIComponent(date)}`);
+    handleHashChange();
+  };
+  statsView.setResumeCallback(resumePartial);
 
   // Setup keyboard event handler
   document.addEventListener('keydown', handleKeyboardInput);

@@ -161,17 +161,45 @@ Statistics are stored in **localStorage** under the key `slovenian-bocma-games`.
 {
   "date": "2024-12-16T10:30:00.000Z",
   "puzzleCenter": "č",
-  "lettersCount": 7,
+  "lettersList": ["a", "e", "j", "m", "n", "t", "v"],
   "foundWords": 42,
   "totalWords": 85,
   "score": 312,
   "maxPossibleScore": 450,
-  "pangramsFound": 3
+  "pangramsFound": 3,
+  "completed": true
 }
 ```
 
-- Stores the **last 100 games** (oldest discarded)
-- Average score and game count are computed on demand
+For **incomplete games** (saved during active gameplay), the format includes:
+```json
+{
+  "date": "2024-12-16T10:30:00.000Z",
+  "puzzleCenter": "č",
+  "lettersList": ["a", "e", "j", "m", "n", "t", "v"],
+  "foundWords": 15,
+  "totalWords": 85,
+  "score": 75,
+  "maxPossibleScore": 450,
+  "pangramsFound": 1,
+  "completed": false,
+  "foundWordsList": [
+    {"word": "vaja", "points": 1, "isPangram": false},
+    {"word": "miljenec", "points": 8, "isPangram": true}
+  ]
+}
+```
+
+### Key Fields
+- **`completed`**: `true` when the user pressed "Končaj", `false` for in-progress games that can be resumed
+- **`lettersList`**: All 7 available letters as a sorted array (replaces the old `lettersCount` field)
+- **`foundWordsList`**: Array of already-found words with points — used to resume incomplete games
+
+### Features
+- Stores the **last 100 games** (oldest discarded when limit is reached)
+- Statistics screen shows: total games played, average progress %, average points, level distribution bar chart
+- Incomplete games show a "▶ Nadaljuj z igranjem" button to resume
+- Average calculations only consider **completed** games
 - `GameStatistics.clear()` removes all stored data
 
 ---
@@ -259,13 +287,14 @@ cd pwa && npm run test
 ### Test Coverage
 | File | Tests | What It Validates |
 |---|---|---|
-| `tests/dictionary.test.ts` | 12 | Dictionary loading, Slovenian characters, case normalization, localStorage |
+| `tests/dictionary.test.ts` | 13 | Dictionary loading, Slovenian characters, case normalization, localStorage |
 | `tests/validation.test.ts` | 10 | All validation rules vs Python parity: length, center char, dictionary, scoring |
 | `tests/scoring.test.ts` | 12 | Scoring rules (4-letter=1pt, N-letter=N pts, pangram+7), duplicates, max score |
 | `tests/puzzle.test.ts` | 10 | Puzzle constraints: 7 letters, center char, vowels, pangrams, valid chars |
 | `tests/found-words.test.ts` | 6 | Found-word tracking, end-of-game summary, parity with Python `_print_summary` |
+| `tests/game-resume.test.ts` | 27 | Level display, partial game save/resume, statistics calculations, pangram detection |
 
-**Total: 52 tests — all passing.**
+**Total: 78 tests — all passing.**
 
 Parity is ensured by loading the **same** `slovar.txt` file and generating puzzles from it, then verifying that validation results match exactly.
 
@@ -400,12 +429,13 @@ pwa/
 │   ├── styles/
 │   │   └── main.css               # All styles (honeycomb layout, responsive)
 │   └── main.ts                    # App entry: init, keyboard, routing
-├── tests/                         # Vitest unit tests (52 passing)
+├── tests/                         # Vitest unit tests (78 passing)
 │   ├── dictionary.test.ts         # Dictionary loading & Slovenian chars
 │   ├── validation.test.ts         # Word validation parity with Python
 │   ├── scoring.test.ts            # Scoring rules parity with Python
 │   ├── puzzle.test.ts             # Puzzle generation constraints
-│   └── found-words.test.ts        # Found-word tracking parity
+│   ├── found-words.test.ts        # Found-word tracking parity
+│   └── game-resume.test.ts        # Resume, statistics, level distribution
 ├── index.html                     # Single-page app entry point
 ├── package.json                   # Dependencies & scripts
 ├── tsconfig.json                  # TypeScript configuration
