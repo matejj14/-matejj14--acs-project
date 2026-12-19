@@ -179,6 +179,66 @@ export function generatePuzzle(words: string[]): Puzzle {
   );
 }
 
+/** Rebuild a puzzle using the exact letters from a saved game. */
+export function generatePuzzleFromLetters(
+  words: string[],
+  lettersList: string[],
+  centerChar: string,
+): Puzzle {
+  const normalizedLetters = lettersList.map(letter => letter.toLowerCase());
+  const normalizedCenter = centerChar.toLowerCase();
+  const letterSet = new Set(normalizedLetters);
+
+  // Validate the saved letters.
+  if (
+    normalizedLetters.length !== 7 ||
+    letterSet.size !== 7 ||
+    normalizedCenter.length !== 1 ||
+    !letterSet.has(normalizedCenter)
+  ) {
+    throw new Error('Neveljavne shranjene črke uganke.');
+  }
+
+  const pangrams: string[] = [];
+  const regularWords: string[] = [];
+  const seenWords = new Set<string>();
+
+  // Find all dictionary words that fit the saved puzzle.
+  for (const rawWord of words) {
+    const word = rawWord.trim().toLowerCase();
+
+    if (word.length < 4 || seenWords.has(word)) continue;
+
+    const wordLetters = new Set(word);
+
+    if (
+      wordLetters.size < 3 ||
+      wordLetters.size > 7 ||
+      !wordLetters.has(normalizedCenter) ||
+      !isSubsetOf(wordLetters, letterSet)
+    ) {
+      continue;
+    }
+
+    seenWords.add(word);
+
+    if (wordLetters.size === 7) {
+      pangrams.push(word);
+    } else {
+      regularWords.push(word);
+    }
+  }
+
+  return {
+    centerChar: normalizedCenter,
+    letterSet,
+    lettersList: Array.from(letterSet).sort(),
+    validWords: [...pangrams, ...regularWords],
+    minWordLength: 4,
+    pangramBonus: 7,
+  };
+}
+
 /** Check if set A is a subset of set B. */
 function isSubsetOf(a: Set<string>, b: Set<string>): boolean {
   for (const ch of a) {

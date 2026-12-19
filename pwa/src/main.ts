@@ -1,7 +1,7 @@
 /** Main application — ties game logic, storage, and UI together. */
 
 import { Dictionary } from './game/dictionary.js';
-import { generatePuzzle } from './game/puzzle.js';
+import {generatePuzzle, generatePuzzleFromLetters} from './game/puzzle.js';
 import { WordValidator } from './game/validation.js';
 import { ScoreManager } from './game/scoring.js';
 import { GameRecord, getReachedLevel, GameStatistics } from './storage/statistics.js';
@@ -108,42 +108,68 @@ function createNewPuzzle(): void {
 function loadPartialGame(record: GameRecord): void {
   const words = dictionary.getAllWords();
 
-  // Build letter set from saved lettersList
-  const letterSet = new Set(record.lettersList);
-  if (letterSet.size !== 7) {
-    console.error('Invalid letters list, generating new puzzle');
+  try {
+    puzzle = generatePuzzleFromLetters(
+      words,
+      record.lettersList,
+      record.puzzleCenter
+    );
+  } catch (error) {
+    console.error('Failed to restore saved puzzle:', error);
+
+    showToast({
+      message: 'Shranjene igre ni mogoče obnoviti. Ustvarjena bo nova uganka.',
+      type: 'error'
+    });
+
     createNewPuzzle();
     return;
   }
 
-  puzzle = generatePuzzle(words); // We'll need a valid puzzle to find all pangrams
   validator = new WordValidator(new Set(words));
   scoreManager = new ScoreManager(puzzle);
   currentWord = '';
   isGameActive = true;
   isViewingEndScreen = false;
 
-  // Restore found words from saved state
+  // Restore previously found words.
   if (record.foundWordsList && record.foundWordsList.length > 0) {
     for (const entry of record.foundWordsList) {
-      scoreManager.addFoundWord(entry.word, entry.points, entry.isPangram);
+      scoreManager.addFoundWord(
+        entry.word,
+        entry.points,
+        entry.isPangram
+      );
     }
   }
 
-  // Update UI to reflect restored state
+  // Update the UI.
   gameView.setOfflineBanner(false);
   gameView.showGame();
   gameView.renderHoneycomb(puzzle);
   gameView.renderCurrentWord('');
-  const progressPct = scoreManager!.progressPercentage;
+
+  const progressPct = scoreManager.progressPercentage;
   const rankLabel = getRankLabel(progressPct);
-  gameView.renderScore(scoreManager!.totalPoints, rankLabel, progressPct);
-  gameView.renderFoundWords(scoreManager!.foundWords, puzzle.validWords.length);
+
+  gameView.renderScore(
+    scoreManager.totalPoints,
+    rankLabel,
+    progressPct
+  );
+
+  gameView.renderFoundWords(
+    scoreManager.foundWords,
+    puzzle.validWords.length
+  );
+
   gameView.clearFeedback();
 
-  // Ensure we're on the correct path
+  // Make sure the game is visible and the URL is correct.
+  setVisibleView('game');
+
   if (window.location.pathname !== '/') {
-    history.replaceState(null, '', '/');
+    history.replaceState({ view: 'game' }, '', '/');
   }
 }
 
@@ -276,27 +302,45 @@ function showEndScreen(): void {
   gameView.showEnd();
 }
 
-function showStats(): void {
+/** Prikaže izbrani zaslon in skrije drugega. */
+function setVisibleView(view: 'game' | 'stats'): void {
+  const gameContainer = document.getElementById('app');
+  const statsContainer = document.getElementById('statsContainer');
+
+  if (gameContainer) {
+    gameContainer.style.display = view === 'game' ? 'block' : 'none';
+  }
+
+  if (statsContainer) {
+    statsContainer.style.display = view === 'stats' ? 'block' : 'none';
+  }
+}
+
+/** Izriše statistiko brez spreminjanja URL-ja. */
+function renderStatsView(): void {
   const totalGames = GameStatistics.getTotalGamesPlayed();
   const avgWordsPct = GameStatistics.getAverageWordsFoundPct();
-  const avgPoints = GameStatistics.getAveragePoints();
-  statsView.build();
-  statsView.renderOverview(totalGames, avgWordsPct, avgPoints);
-  statsView.renderHistory(GameStatistics.loadAllHistory());
+  const avgProgressPct = GameStatistics.getAverageProgressPct();
 
-  // Navigate to /statistika
+  statsView.build();
+  statsView.renderOverview(totalGames, avgWordsPct, avgProgressPct);
+  statsView.renderHistory(GameStatistics.loadAllHistory());
+}
+
+function showStats(): void {
   history.pushState({ view: 'stats' }, '', '/statistika');
+
+  setVisibleView('stats');
+  renderStatsView();
 }
 
 /** Switch from stats view back to the game view. */
-function goToGame(): void {
+export function goToGame(): void {
   isGameActive = true;
   isViewingEndScreen = false;
 
   // Hide stats, show game container
-  const statsContainer = document.getElementById('statsContainer');
-  if (statsContainer) statsContainer.style.display = 'none';
-
+  setVisibleView('game');
   gameView.showLoading();
   gameView.showGame();
 
@@ -308,19 +352,106 @@ function goToGame(): void {
   if (partial) {
     loadPartialGame(partial);
     showToast({ message: 'Nadaljuješ s shranjeno igro.', type: 'info' });
-  } else if (!isGameActive || !puzzle) {
+  } else {
     createNewPuzzle();
   }
 }
 
+/** Continue a previous game with its saved progress. */
+export function continueGame(record: GameRecord): void {
+  history.pushState({ view: 'game' }, '', '/');
+  setVisibleView('game');
+
+  gameView.showLoading();
+
+  const words = dictionary.getAllWords();
+
+  try {
+    puzzle = generatePuzzleFromLetters(
+      words,
+      record.lettersList,
+      record.puzzleCenter
+    );
+  } catch (error) {
+    console.error('Failed to restore puzzle:', error);
+
+    showToast({
+      message: 'Te igre ni mogoče obnoviti.',
+      type: 'error'
+    });
+
+    createNewPuzzle();
+    return;
+  }
+
+  validator = new WordValidator(new Set(words));
+  scoreManager = new ScoreManager(puzzle);
+
+  currentWord = '';
+  isGameActive = true;
+  isViewingEndScreen = false;
+
+  // Restore previously found words and points.
+  if (record.foundWordsList) {
+    for (const entry of record.foundWordsList) {
+      scoreManager.addFoundWord(
+        entry.word,
+        entry.points,
+        entry.isPangram
+      );
+    }
+  }
+
+  // Calculate restored progress.
+  const progressPct = scoreManager.progressPercentage;
+  const rankLabel = getRankLabel(progressPct);
+
+  // Update the game screen.
+  gameView.setOfflineBanner(false);
+  gameView.showGame();
+
+  gameView.renderHoneycomb(puzzle);
+  gameView.renderCurrentWord('');
+
+  gameView.renderScore(
+    scoreManager.totalPoints,
+    rankLabel,
+    progressPct
+  );
+
+  gameView.renderFoundWords(
+    scoreManager.foundWords,
+    puzzle.validWords.length
+  );
+
+  gameView.clearFeedback();
+
+  // Save the restored game state.
+  savePartialState();
+}
+
 function resumeGameByDate(dateStr: string): void {
-  const partialGame = GameStatistics.loadAllHistory().find((r: GameRecord) => r.date === dateStr);
+  // Match by date part (YYYY-MM-DD) to be URL-safe and avoid issues with special chars in ISO timestamps
+  const datePart = decodeURIComponent(dateStr);
+  const partialGame = GameStatistics.loadAllHistory().find((r: GameRecord) => {
+    const rDate = new Date(r.date).toISOString().split('T')[0];
+    return rDate === datePart;
+  });
   if (partialGame) {
+    // Hide stats, show game container
+    setVisibleView('game');
+    gameView.showGame();
     loadPartialGame(partialGame);
     showToast({ message: 'Nadaljuješ s shranjeno igro.', type: 'info' });
   } else {
     showToast({ message: 'Ni mogoče najti shranjene igre.', type: 'error' });
-    goToGame();
+    // Fallback: go to game
+    setVisibleView('game');
+    gameView.showGame();
+    history.pushState({ view: 'game' }, '', '/');
+    if (!isGameActive || !puzzle) {
+      createNewPuzzle();
+    }
   }
 }
 
@@ -401,23 +532,11 @@ function handlePathChange(): void {
 
   const view = getCurrentView();
 
-  if (view === 'stats') {
-    // Show stats container, hide game container
-    const gameContainer = document.getElementById('app');
-    const statsContainer = document.getElementById('statsContainer');
-    if (gameContainer) gameContainer.style.display = 'none';
-    if (statsContainer) {
-      statsContainer.style.display = 'block';
-      showStats();
-    }
-  } else {
-    // Show game container, hide stats container
-    const gameContainer = document.getElementById('app');
-    const statsContainer = document.getElementById('statsContainer');
-    if (gameContainer) {
-      gameContainer.style.display = 'block';
-    }
-    if (statsContainer) statsContainer.style.display = 'none';
+    if (view === 'stats') {
+      setVisibleView('stats');
+      renderStatsView();
+    } else {
+      setVisibleView('game');
 
     // Default to game view — check for partial games first
     if (isGameActive && !isViewingEndScreen) {
@@ -471,10 +590,30 @@ async function initApp(): Promise<void> {
 
   // Setup callback for resuming a partial game from stats view
   const resumePartial = (date: string) => {
-    history.pushState({ resume: date }, '', `/resume:${encodeURIComponent(date)}`);
+    // Use YYYY-MM-DD part only — URL-safe and matches our find logic
+    const datePart = new Date(date).toISOString().split('T')[0];
+    history.pushState({ resume: datePart }, '', `/resume:${encodeURIComponent(datePart)}`);
     handlePathChange();
   };
   statsView.setResumeCallback(resumePartial);
+
+  // Setup callback for continuing a completed game from stats view
+  statsView.setContinueCallback((record: GameRecord) => {
+    if (record.completed) {
+      // Completed game: start a fresh game with the same letters.
+      continueGame(record);
+    } else {
+      // Partial game: restore the previous game and its found words.
+      history.pushState({ view: 'game' }, '', '/');
+      setVisibleView('game');
+      loadPartialGame(record);
+
+      showToast({
+        message: 'Nadaljuješ s shranjeno igro.',
+        type: 'info'
+      });
+    }
+  });
 
   // Setup keyboard event handler
   document.addEventListener('keydown', handleKeyboardInput);
@@ -490,7 +629,6 @@ async function initApp(): Promise<void> {
   // Load dictionary and start the game
   const loaded = await loadDictionary();
   if (loaded) {
-    createNewPuzzle();
     handlePathChange(); // Check initial path
   } else {
     // If dictionary fails to load, show an error message in the container

@@ -4,16 +4,21 @@ import { GameRecord, getLevelDistribution } from '../storage/statistics.js';
 
 let container: HTMLElement;
 let onBackToGame: (() => void) | null = null;
-let resumeCallback: ((date: string) => void) | null = null;
+let continueCallback: ((record: GameRecord) => void) | null = null;
 
 /** Set the callback for navigating back to the game. */
 export function setOnBackToGame(cb: () => void): void {
   onBackToGame = cb;
 }
 
-/** Set the callback for resuming a partial game from stats view. */
-export function setResumeCallback(cb: (date: string) => void): void {
-  resumeCallback = cb;
+/** Set the callback for resuming a partial game from stats view (deprecated — use setContinueCallback instead). */
+export function setResumeCallback(_cb: (date: string) => void): void {
+  // Kept for backward compatibility — now unified with continueCallback
+}
+
+/** Set the callback for continuing a completed game from stats view. */
+export function setContinueCallback(cb: (record: GameRecord) => void): void {
+  continueCallback = cb;
 }
 
 /** Initialize the statistics view. Call once before using other methods. */
@@ -31,10 +36,13 @@ export function build(): void {
       </div>
       <div id="statsOverview"></div>
       <div id="levelDistribution" style="display:none;"></div>
+      <div class="action-buttons" style="margin-top: var(--spacing-lg);">
+        <button class="btn primary" id="backToGameBtn">Nazaj na igro</button>
+      </div>
       <h3 class="end-section-title">Zadnje igre</h3>
       <div id="gameHistory"></div>
       <div class="action-buttons" style="margin-top: var(--spacing-lg);">
-        <button class="btn primary" id="backToGameBtn">Back to game</button>
+        <button class="btn primary" id="backToGameBtn">Nazaj na igro</button>
       </div>
     </div>
   `;
@@ -51,7 +59,7 @@ export function build(): void {
 }
 
 /** Render the stats overview. */
-export function renderOverview(totalGames: number, avgWordsPct: number, avgPoints: number): void {
+export function renderOverview(totalGames: number, avgWordsPct: number, avgProgressPct: number): void {
   const overview = document.getElementById('statsOverview');
   if (!overview) return;
 
@@ -66,7 +74,7 @@ export function renderOverview(totalGames: number, avgWordsPct: number, avgPoint
         <div class="stat-label">Povpr. besed</div>
       </div>
       <div class="stat-card">
-        <div class="stat-value">${avgPoints}</div>
+        <div class="stat-value">${avgProgressPct}%</div>
         <div class="stat-label">Povpr. točk</div>
       </div>
     </div>
@@ -191,18 +199,20 @@ export function renderHistory(records: GameRecord[]): void {
       card.appendChild(progressBar);
     }
 
-    // Resume button for partial games
-    if (!record.completed && record.lettersList && record.lettersList.length > 0) {
-      const resumeBtn = document.createElement('button');
-      resumeBtn.className = 'btn btn-resume';
-      resumeBtn.textContent = '▶ Nadaljuj z igranjem';
-      resumeBtn.addEventListener('click', () => {
-        if (resumeCallback) {
-          resumeCallback(record.date);
-        }
-      });
-      card.appendChild(resumeBtn);
+    // Continue/Resume button for all games
+    const continueBtn = document.createElement('button');
+    continueBtn.className = 'btn btn-resume';
+    if (record.completed) {
+      continueBtn.textContent = '▶ Nadaljuj z igro';
+    } else {
+      continueBtn.textContent = '▶ Nadaljuj z igranjem';
     }
+    continueBtn.addEventListener('click', () => {
+      if (continueCallback) {
+        continueCallback(record);
+      }
+    });
+    card.appendChild(continueBtn);
 
     historyEl.appendChild(card);
   }

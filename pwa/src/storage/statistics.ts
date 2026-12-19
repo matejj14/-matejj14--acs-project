@@ -33,7 +33,8 @@ export function getReachedLevel(percentage: number): string {
   return result;
 }
 
-/** Compute level distribution from completed game records as percentages. */
+/** Compute level distribution from completed game records as percentages.
+ * Each game counts toward its HIGHEST reached rank only (not cumulative). */
 export function getLevelDistribution(records: GameRecord[]): Map<string, number> {
   const dist = new Map<string, number>();
   let completedCount = 0;
@@ -43,12 +44,13 @@ export function getLevelDistribution(records: GameRecord[]): Map<string, number>
     dist.set(rank.name, 0);
   }
 
+  // Count completed games
   for (const r of records) {
     if (!r.completed || r.maxPossibleScore === 0) continue;
     completedCount++;
   }
 
-  // Count how many games reached each level
+  // Count how many games reached each level (only the highest)
   const reachedAtLevel = new Map<string, number>();
   for (const rank of RANKS) {
     reachedAtLevel.set(rank.name, 0);
@@ -57,13 +59,16 @@ export function getLevelDistribution(records: GameRecord[]): Map<string, number>
   for (const r of records) {
     if (!r.completed || r.maxPossibleScore === 0) continue;
     const pct = Math.round((r.score / r.maxPossibleScore) * 100);
-    // Count this game as reaching its level AND all lower levels
+
+    // Find the highest rank reached and count only that one
+    let highestRank: string | null = null;
     for (const rank of RANKS) {
       if (pct >= rank.threshold) {
-        reachedAtLevel.set(rank.name, (reachedAtLevel.get(rank.name) ?? 0) + 1);
-      } else {
-        break;
+        highestRank = rank.name;
       }
+    }
+    if (highestRank) {
+      reachedAtLevel.set(highestRank, (reachedAtLevel.get(highestRank) ?? 0) + 1);
     }
   }
 
@@ -126,7 +131,7 @@ export class GameStatistics {
         // Check if there's already a record from today (from earlier in this session)
         const existingTodayIdx = history.findIndex(r => {
           const rDate = new Date(r.date).toISOString().split('T')[0];
-          return rDate === dateKey;
+          return !r.completed && rDate === dateKey;
         });
 
         if (existingTodayIdx !== -1) {

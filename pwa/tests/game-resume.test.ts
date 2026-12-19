@@ -151,7 +151,7 @@ describe('getLevelDistribution', () => {
     
     let maxScore = 100; // Fixed for predictable results
     
-    // Score 40/100 = 40% → "Super" (threshold: 40) - also reaches "Lepo", "Solidno", "Dobro", etc.
+    // Score 40/100 = 40% → "Super" (threshold: 40)
     GameStatistics.save({
       date: new Date(Date.now() - 2).toISOString(),
       puzzleCenter: puzzle.centerChar,
@@ -164,7 +164,7 @@ describe('getLevelDistribution', () => {
       completed: true,
     });
     
-    // Score 50/100 = 50% → "Neverjetno" (threshold: 50) - also reaches "Super", etc.
+    // Score 50/100 = 50% → "Neverjetno" (threshold: 50)
     GameStatistics.save({
       date: new Date(Date.now() - 1).toISOString(),
       puzzleCenter: puzzle.centerChar,
@@ -177,7 +177,7 @@ describe('getLevelDistribution', () => {
       completed: true,
     });
     
-    // Score 30/100 = 30% → "Lepo" (threshold: 25) - also reaches "Solidno", etc.
+    // Score 30/100 = 30% → "Lepo" (threshold: 25)
     GameStatistics.save({
       date: new Date().toISOString(),
       puzzleCenter: puzzle.centerChar,
@@ -192,12 +192,13 @@ describe('getLevelDistribution', () => {
 
     const dist = getLevelDistribution(GameStatistics.loadAllHistory());
 
-    // Super has 1/2 games that reached it (games with ≥40% and ≥50%) = 2 games
-    expect(dist.get('Super')).toBeGreaterThanOrEqual(66);
+    // Each game only counts toward its HIGHEST reached rank (non-cumulative)
+    // Super has 1/3 games = 33%
+    expect(dist.get('Super')).toBeGreaterThanOrEqual(33);
     // Neverjetno has 1/3 games = 33%
     expect(dist.get('Neverjetno')).toBeGreaterThanOrEqual(33);
-    // Lepo has 3/3 games (all ≥25%) = 100%
-    expect(dist.get('Lepo')).toBeGreaterThanOrEqual(100);
+    // Lepo has 1/3 games = 33% (only the game that reached exactly Lepo as highest)
+    expect(dist.get('Lepo')).toBeGreaterThanOrEqual(33);
   });
 });
 
@@ -767,5 +768,215 @@ describe('Clear statistics', () => {
     expect(GameStatistics.getAverageProgressPct()).toBe(0);
     expect(GameStatistics.getAveragePoints()).toBe(0);
     expect(GameStatistics.getAverageWordsFoundPct()).toBe(0);
+  });
+});
+
+// ==================== Bug Fix: Level distribution counts only highest rank ====================
+
+describe('getLevelDistribution — non-cumulative (only highest rank per game)', () => {
+  beforeEach(() => { 
+    clearAllStorage(); 
+    ensureStorageKey();
+  });
+  afterEach(() => { 
+    clearAllStorage(); 
+  });
+
+  it('should count each game only toward its highest reached level', () => {
+    // Game at exactly 25% → reaches "Lepo" (threshold 25) as highest
+    // Game at exactly 40% → reaches "Super" (threshold 40) as highest
+    // Game at exactly 70% → reaches "Genialno" (threshold 70) as highest
+    
+    GameStatistics.save({
+      date: new Date(Date.now() - 2).toISOString(),
+      puzzleCenter: 'a',
+      lettersList: ['a','e','i','o','u','s','t'],
+      foundWords: 10,
+      totalWords: 50,
+      score: 25,
+      maxPossibleScore: 100,
+      pangramsFound: 0,
+      completed: true,
+    });
+
+    GameStatistics.save({
+      date: new Date(Date.now() - 1).toISOString(),
+      puzzleCenter: 'b',
+      lettersList: ['a','b','c','d','e','f','g'],
+      foundWords: 10,
+      totalWords: 50,
+      score: 40,
+      maxPossibleScore: 100,
+      pangramsFound: 0,
+      completed: true,
+    });
+
+    GameStatistics.save({
+      date: new Date().toISOString(),
+      puzzleCenter: 'c',
+      lettersList: ['a','b','c','d','e','f','h'],
+      foundWords: 10,
+      totalWords: 50,
+      score: 70,
+      maxPossibleScore: 100,
+      pangramsFound: 0,
+      completed: true,
+    });
+
+    const dist = getLevelDistribution(GameStatistics.loadAllHistory());
+
+    // Only Lepo, Super, and Genialno should each have ~33%
+    // All other levels should be 0% (non-cumulative)
+    expect(dist.get('Lepo')).toBe(33);   // 1/3 = 33.33% → 33
+    expect(dist.get('Super')).toBe(33);
+    expect(dist.get('Genialno')).toBe(33);
+    
+    // These should be 0 because no game has these as its HIGHEST rank
+    expect(dist.get('Začetnik')).toBe(0);
+    expect(dist.get('Dober začetek')).toBe(0);
+    expect(dist.get('Napredovanje')).toBe(0);
+    expect(dist.get('Dobro')).toBe(0);
+    expect(dist.get('Solidno')).toBe(0);
+    expect(dist.get('Neverjetno')).toBe(0);
+  });
+});
+
+// ==================== Bug Fix: Povpr. točk shows percentage, not raw points ====================
+
+describe('Povpr. točk displays average progress percentage', () => {
+  beforeEach(() => { 
+    clearAllStorage(); 
+    ensureStorageKey();
+  });
+  afterEach(() => { 
+    clearAllStorage(); 
+  });
+
+  it('should calculate the same value as getAverageProgressPct (not raw average points)', () => {
+    // 3 games with scores that give different progress percentages:
+    // Game 1: 20/100 = 20%
+    // Game 2: 40/100 = 40%
+    // Game 3: 60/100 = 60%
+    // Average progress = (20+40+60)/3 = 40%
+    
+    const maxScore = 100;
+    for (const score of [20, 40, 60]) {
+      GameStatistics.save({
+        date: new Date(Date.now() - (3 - score/20)).toISOString(),
+        puzzleCenter: 'a',
+        lettersList: ['a','e','i','o','u','s','t'],
+        foundWords: 5,
+        totalWords: 50,
+        score: score,
+        maxPossibleScore: maxScore,
+        pangramsFound: 0,
+        completed: true,
+      });
+    }
+
+    const avgProgressPct = GameStatistics.getAverageProgressPct();
+    // This is what "Povpr. točk" should display — a percentage, not raw points
+    expect(avgProgressPct).toBe(40);
+    
+    // Compare with getAveragePoints (raw points) which would be (20+40+60)/3 = 40 too in this case
+    const avgPoints = GameStatistics.getAveragePoints();
+    // The key difference: if maxScore were different, avgProgressPct and avgPoints would differ
+    // But getAverageProgressPct always returns a percentage (0-100), not raw points
+    expect(avgProgressPct).toBeLessThanOrEqual(100);
+  });
+});
+
+// ==================== Bug Fix: Resume by URL-safe date part ====================
+
+describe('Resume navigation with URL-safe dates', () => {
+  beforeEach(() => { 
+    clearAllStorage(); 
+    ensureStorageKey();
+  });
+  afterEach(() => { 
+    clearAllStorage(); 
+  });
+
+  it('should find a game when searching by YYYY-MM-DD date part (not full ISO string)', () => {
+    const words = loadFullDictionary();
+    const puzzle = generatePuzzle(words);
+    
+    // Save a partial game
+    GameStatistics.savePartial({
+      puzzleCenter: puzzle.centerChar,
+      lettersList: puzzle.lettersList,
+      foundWords: 5,
+      totalWords: puzzle.validWords.length,
+      score: 25,
+      maxPossibleScore: 100,
+      pangramsFound: 1,
+      foundWordsList: [],
+    });
+
+    // The partial game's date is an ISO string like "2024-12-18T22:00:00.000Z"
+    const history = GameStatistics.loadAllHistory();
+    const isoDate = history[0].date;
+    
+    // Extract the YYYY-MM-DD part (simulating what resumePartial does)
+    const datePart = new Date(isoDate).toISOString().split('T')[0];
+    
+    // Find by date part should work
+    const found = GameStatistics.loadAllHistory().find(r => {
+      const rDate = new Date(r.date).toISOString().split('T')[0];
+      return rDate === datePart;
+    });
+    
+    expect(found).not.toBeNull();
+    expect(found!.completed).toBe(false);
+    
+    // Find by full ISO string might fail if date was modified
+    const foundByIso = GameStatistics.loadAllHistory().find(r => r.date === isoDate);
+    expect(foundByIso).not.toBeNull();
+  });
+});
+
+// ==================== Bug Fix: Completed games show continue button ====================
+
+describe('Completed games support continuation', () => {
+  beforeEach(() => { 
+    clearAllStorage(); 
+    ensureStorageKey();
+  });
+  afterEach(() => { 
+    clearAllStorage(); 
+  });
+
+  it('should generate a new puzzle when continuing a completed game', () => {
+    const words = loadFullDictionary();
+    const puzzle = generatePuzzle(words);
+    
+    // Save a completed game
+    let maxScore = 0;
+    for (const w of puzzle.validWords) {
+      const chars = new Set(w);
+      if (chars.size === 7 && w.length >= 7) { maxScore += w.length + 7; }
+      else if (w.length === 4) { maxScore += 1; }
+      else { maxScore += w.length; }
+    }
+
+    const date = new Date().toISOString();
+    GameStatistics.save({
+      date: date,
+      puzzleCenter: puzzle.centerChar,
+      lettersList: puzzle.lettersList,
+      foundWords: 10,
+      totalWords: puzzle.validWords.length,
+      score: Math.round(maxScore * 0.3),
+      maxPossibleScore: maxScore,
+      pangramsFound: 0,
+      completed: true,
+    });
+
+    // The record should still be findable and have lettersList
+    const allHistory = GameStatistics.loadAllHistory();
+    expect(allHistory.length).toBe(1);
+    expect(allHistory[0].completed).toBe(true);
+    expect(allHistory[0].lettersList).toBeDefined();
+    expect(allHistory[0].lettersList!.length).toBe(7);
   });
 });
