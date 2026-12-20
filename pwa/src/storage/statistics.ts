@@ -20,6 +20,53 @@ export interface GameRecord {
   completed: boolean;
 }
 
+/** Key for storing longest words in localStorage */
+const LONGEST_WORDS_KEY = 'slovenian-bocma-longest-words';
+/** Minimum word length to qualify for tracking */
+const MIN_WORD_LENGTH_FOR_TRACKING = 7;
+
+/** Get the top 10 longest words ever found across all games. */
+export function getLongestWords(): Array<{ word: string; length: number }> {
+  try {
+    const data = localStorage.getItem(LONGEST_WORDS_KEY);
+    if (!data) return [];
+    const words: Array<{ word: string; length: number }> = JSON.parse(data);
+    // Sort by length descending, then alphabetically
+    words.sort((a, b) => {
+      const lenDiff = b.length - a.length;
+      if (lenDiff !== 0) return lenDiff;
+      return a.word.localeCompare(b.word);
+    });
+    return words.slice(0, 10);
+  } catch {
+    return [];
+  }
+}
+
+/** Add a word to the top 10 longest words list. Only inserts if the word qualifies.
+ * Duplicates are ignored (a word can appear only once). */
+export function addLongestWord(word: string): void {
+  try {
+    const words = getLongestWords();
+    // Ignore duplicates
+    if (words.some(w => w.word === word)) return;
+    // Only track words with MIN_WORD_LENGTH_FOR_TRACKING+ characters
+    if (word.length < MIN_WORD_LENGTH_FOR_TRACKING) return;
+    words.push({ word, length: word.length });
+    // Sort descending by length, then alphabetically
+    words.sort((a, b) => {
+      const lenDiff = b.length - a.length;
+      if (lenDiff !== 0) return lenDiff;
+      return a.word.localeCompare(b.word);
+    });
+    // Keep only top 10
+    const trimmed = words.slice(0, 10);
+    localStorage.setItem(LONGEST_WORDS_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Silent fail
+  }
+}
+
 const STORAGE_KEY = 'slovenian-bocma-games';
 
 /** Get the rank (level) a player reached based on their progress percentage. */
@@ -233,20 +280,60 @@ export class GameStatistics {
     }
   }
 
-  /** Update the most recent game record with final stats (used at end of game). */
+  /** Mark the most recent incomplete game with final stats and ALL other incomplete games as completed.
+   *
+   * This method solves two bugs:
+   * 1. **Duplicate records bug**: When resuming an old game, older partial records from earlier
+   *    sessions remain in storage. They get re-saved as new records during gameplay instead of
+   *    being merged into the resumed game's record. Now ALL incomplete games are marked completed
+   *    so they don't create duplicates.
+   * 2. **Double-counting bug**: Multiple incomplete games from the same session cause the same
+   *    finish to be counted multiple times in level distribution statistics. By marking ALL
+   *    incomplete games as completed and applying final stats only to the most recent one,
+   *    we ensure each game counts exactly once.
+   */
   static completeGameWithStats(completedRecord: Partial<GameRecord>): void {
     try {
       const data = localStorage.getItem(STORAGE_KEY);
       if (!data) return;
       const history: GameRecord[] = JSON.parse(data);
-      // Find and mark the most recent incomplete game, then update its stats
+
+      // Step 1: Find the most recent incomplete game and apply final stats to it
+      let targetIdx = -1;
       for (let i = history.length - 1; i >= 0; i--) {
         if (!history[i].completed && history[i].lettersList && history[i].lettersList.length > 0) {
-          history[i] = { ...history[i], ...completedRecord, completed: true };
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
-          return;
+          targetIdx = i;
+          break;
         }
       }
+
+      // Apply final stats to the target record
+      if (targetIdx !== -1) {
+        const partial: Partial<GameRecord> = {};
+        const keys: Array<keyof GameRecord> = [
+          'puzzleCenter', 'lettersList', 'foundWords', 'totalWords',
+          'score', 'maxPossibleScore', 'pangramsFound', 'foundWordsList',
+        ];
+        for (const key of keys) {
+          const value = completedRecord[key];
+          if (value === undefined || value === null) continue;
+          if (Array.isArray(value)) {
+            if ((value as unknown[]).length > 0) (partial as any)[key] = value;
+          } else {
+            (partial as any)[key] = value;
+          }
+        }
+        history[targetIdx] = { ...history[targetIdx], ...partial, completed: true };
+      }
+
+      // Step 2: Mark ALL remaining incomplete games as completed (fixes duplicate records)
+      for (let i = 0; i < history.length; i++) {
+        if (!history[i].completed && history[i].lettersList && history[i].lettersList.length > 0) {
+          history[i] = { ...history[i], completed: true };
+        }
+      }
+
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
     } catch {
       // Silent fail
     }
@@ -289,10 +376,15 @@ export class GameStatistics {
     return Math.round(total / completed.length);
   }
 
-  /** Clear all stored statistics. */
+  /** Clear all stored statistics (including longest words). */
   static clear(): void {
     try {
       localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore errors
+    }
+    try {
+      localStorage.removeItem('slovenian-bocma-longest-words');
     } catch {
       // Ignore errors
     }

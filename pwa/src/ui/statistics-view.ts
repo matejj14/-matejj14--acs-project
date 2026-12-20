@@ -36,18 +36,19 @@ export function build(): void {
       </div>
       <div id="statsOverview"></div>
       <div id="levelDistribution" style="display:none;"></div>
+      <div id="longestWordsSection" style="display:none;"></div>
       <div class="action-buttons" style="margin-top: var(--spacing-lg);">
         <button class="btn primary" id="backToGameBtn">Nazaj na igro</button>
       </div>
       <h3 class="end-section-title">Zadnje igre</h3>
       <div id="gameHistory"></div>
       <div class="action-buttons" style="margin-top: var(--spacing-lg);">
-        <button class="btn primary" id="backToGameBtn">Nazaj na igro</button>
+        <button class="btn primary" id="backToGameBtn2">Nazaj na igro</button>
       </div>
     </div>
   `;
 
-  // Bind the "Nazaj na igro" button properly
+  // Bind the "Nazaj na igro" button properly (use first one)
   const backBtn = document.getElementById('backToGameBtn');
   if (backBtn) {
     backBtn.addEventListener('click', () => {
@@ -59,10 +60,11 @@ export function build(): void {
 }
 
 /** Render the stats overview. */
-export function renderOverview(totalGames: number, avgWordsPct: number, avgProgressPct: number): void {
+export function renderOverview(totalGames: number, avgWordsPct: number, avgProgressPct: number, totalPangrams?: number): void {
   const overview = document.getElementById('statsOverview');
   if (!overview) return;
 
+  const pangramCount = totalPangrams ?? 0;
   overview.innerHTML = `
     <div class="end-stats-wide">
       <div class="stat-card">
@@ -76,6 +78,10 @@ export function renderOverview(totalGames: number, avgWordsPct: number, avgProgr
       <div class="stat-card">
         <div class="stat-value">${avgProgressPct}%</div>
         <div class="stat-label">Povpr. točk</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">${pangramCount}</div>
+        <div class="stat-label">Najdeni pangrami</div>
       </div>
     </div>
   `;
@@ -220,4 +226,36 @@ export function renderHistory(records: GameRecord[]): void {
   // Also render level distribution
   const dist = getLevelDistribution(records);
   renderLevelDistribution(dist);
+}
+
+/** Render the top 10 longest words list. */
+export function renderLongestWords(words: Array<{ word: string; length: number }>): void {
+  const sectionEl = document.getElementById('longestWordsSection');
+  if (!sectionEl) return;
+
+  if (words.length === 0) {
+    sectionEl.innerHTML = '';
+    sectionEl.style.display = 'none';
+    return;
+  }
+
+  let html = '<div class="longest-words-list">';
+  html += '<h4 class="level-dist-title">Najdaljše besede:</h4>';
+
+  // Position-based icons
+  const medals = ['🥇', '🥈', '🥉'];
+
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    const medal = i < 3 ? medals[i] : `${i + 1}.`;
+    html += `<div class="longest-word-row">`;
+    html += `<span class="longest-word-rank">${medal}</span>`;
+    html += `<span class="longest-word-name">${word.word}</span>`;
+    html += `<span class="longest-word-length">${word.length} črke</span>`;
+    html += `</div>`;
+  }
+
+  html += '</div>';
+  sectionEl.innerHTML = html;
+  sectionEl.style.display = 'block';
 }

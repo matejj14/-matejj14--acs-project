@@ -4,7 +4,7 @@ import { Dictionary } from './game/dictionary.js';
 import {generatePuzzle, generatePuzzleFromLetters} from './game/puzzle.js';
 import { WordValidator } from './game/validation.js';
 import { ScoreManager } from './game/scoring.js';
-import { GameRecord, getReachedLevel, GameStatistics } from './storage/statistics.js';
+import { GameRecord, getReachedLevel, GameStatistics, getLongestWords, addLongestWord } from './storage/statistics.js';
 import { getRankLabel } from './game/types.js';
 import * as gameView from './ui/game-view.js';
 import * as statsView from './ui/statistics-view.js';
@@ -280,7 +280,6 @@ function showEndScreen(): void {
   isViewingEndScreen = true;
 
   // Mark the partial game as completed and save final state
-  // Use the helper that finds by date (not exact timestamp) to avoid mismatch issues
   GameStatistics.completeGameWithStats({
     foundWords: scoreManager.foundWords.size,
     totalWords: puzzle.validWords.length,
@@ -288,6 +287,11 @@ function showEndScreen(): void {
     maxPossibleScore: scoreManager.maxPossibleScore(),
     pangramsFound: scoreManager.pangramCount,
   });
+
+  // Track longest words from this game
+  for (const word of scoreManager.foundWords.keys()) {
+    addLongestWord(word);
+  }
 
   const level = getReachedLevel(scoreManager.progressPercentage);
 
@@ -316,6 +320,13 @@ function setVisibleView(view: 'game' | 'stats'): void {
   }
 }
 
+/** Calculate total pangrams found across all completed games. */
+function getTotalPangramsFound(): number {
+  return GameStatistics.loadAllHistory()
+    .filter(r => r.completed)
+    .reduce((sum, r) => sum + (r.pangramsFound || 0), 0);
+}
+
 /** Izriše statistiko brez spreminjanja URL-ja. */
 function renderStatsView(): void {
   const totalGames = GameStatistics.getTotalGamesPlayed();
@@ -323,8 +334,11 @@ function renderStatsView(): void {
   const avgProgressPct = GameStatistics.getAverageProgressPct();
 
   statsView.build();
-  statsView.renderOverview(totalGames, avgWordsPct, avgProgressPct);
+  statsView.renderOverview(totalGames, avgWordsPct, avgProgressPct, getTotalPangramsFound());
   statsView.renderHistory(GameStatistics.loadAllHistory());
+  // Also render the top 10 longest words
+  const longestWords = getLongestWords();
+  statsView.renderLongestWords(longestWords);
 }
 
 function showStats(): void {

@@ -642,6 +642,47 @@ body {
   white-space: nowrap;
 }
 
+/* Longest words list */
+.longest-words-list {
+  margin-bottom: var(--spacing-lg);
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-md);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+
+.longest-word-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: 8px 0;
+  border-bottom: 1px solid #F5F0E6;
+}
+
+.longest-word-row:last-child {
+  border-bottom: none;
+}
+
+.longest-word-rank {
+  font-size: 0.9375rem;
+  min-width: 28px;
+  text-align: center;
+}
+
+.longest-word-name {
+  flex: 1;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.longest-word-length {
+  font-size: 0.8125rem;
+  color: var(--color-text-light);
+  min-width: 60px;
+  text-align: right;
+}
+
 /* History cards */
 .history-card {
   background: var(--color-surface);

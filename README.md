@@ -308,8 +308,6 @@ The existing Python terminal game was ported to TypeScript and wrapped into a fu
    - Install prompt on supported browsers — users can "Install" the game to their home screen / Start menu and run it as a standalone app without the browser chrome
    - Auto-update detection — when a new build is deployed, the service worker notifies the user that content has been updated
 
-5. **Statistics**: After each game, the result (date, score, found words count, max possible score) is saved to `localStorage` under the key `slovenian-bocma-games`. A statistics screen shows the last 20 games and overall averages. Data is local — it does not sync between devices.
-
 ### File structure at a glance
 
 ```
@@ -348,3 +346,97 @@ All 51 TypeScript tests load the **same** `slovar.txt` and verify that:
 - Word validation rejects the same inputs and accepts the same outputs as Python's `_validate()`
 - Scoring matches exactly: 4-letter = 1 pt, N≥5 letter = N pts, pangram = base + 7
 - Found-word tracking, duplicate rejection, and end-of-game summary match Python's `ScoreManager` and `_print_summary()`
+
+---
+
+## 6. Statistics
+
+The PWA stores all game data locally in **localStorage** under the key `slovenian-bocma-games`. The statistics screen (accessible via the 📊 Statistika button) displays aggregated results across all games. Each session stores up to 100 records; older ones are automatically discarded.
+
+
+### What the Statistics Screen Shows
+
+The statistics page is organized into four sections:
+
+#### 1. Stats Overview (top cards)
+
+Four summary cards shown at the very top of the screen:
+
+| Card | Description |
+|---|---|
+| **Igrane igre** | Total number of completed games played |
+| **Povpr. besed** | Average percentage of words found across all completed games (e.g., "65%" means on average the user found 65% of all possible words) |
+| **Povpr. točk** | Average progress percentage relative to max possible score across all completed games |
+| **Najdeni pangrami** | Total count of pangrams found across all completed games |
+
+Only **completed** games (where the user pressed "Končaj") are included in these averages.
+
+#### 2. Level Distribution (Porazdelitev ravni)
+
+A horizontal bar chart showing the percentage of completed games that reached each rank level. Every game counts only toward its **highest reached rank** (non-cumulative).
+
+The 10 levels from lowest to highest:
+
+| Level | Threshold (% of max score) |
+|---|---|
+| Začetnik | 0%+ |
+| Dober začetek | 2%+ |
+| Napredovanje | 5%+ |
+| Dobro | 8%+ |
+| Solidno | 15%+ |
+| Lepo | 25%+ |
+| Super | 40%+ |
+| Neverjetno | 50%+ |
+| Genialno | 70%+ |
+| Čebelar | 100%+ (all words found) |
+
+For example, if the user has completed 20 games and 8 of them reached at least "Lepo" (25%) as their highest rank but not higher, that level would show **40%**.
+
+All 10 levels are always displayed, even those with 0%.
+
+#### 3. Longest Words (Najdaljše besede)
+
+A ranked list of the **top 10 longest words ever found** across all games:
+
+- Sorted by word length (descending), then alphabetically for ties
+- A word can appear only once (duplicates are ignored)
+- Only words with **7 or more characters** are tracked
+- New qualifying words push shorter words out of the list when the list is full
+- Top 3 positions show medal emojis: 🥇, 🥈, 🥉
+- Each entry displays the word and its character count (e.g., "14 črke")
+
+#### 4. Past Games (Zadnje igre)
+
+A list of the last **20 games** displayed as cards in reverse chronological order (most recent first). Each card shows:
+
+| Element | Description |
+|---|---|
+| **Date & time** | When the game was played (e.g., "18. dec 14:32") |
+| **Letters (Črke)** | The 7 available puzzle letters (e.g., "Črke: a, e, j, m, n, t, v") |
+| **Word progress bar** | Percentage of possible words found with a visual fill bar |
+| **Words found** | "65% (55/85 besed)" — percentage and raw count |
+| **Score** | "210/450 točk" — score achieved vs. max possible |
+| **▶ Nadaljuj z igro** | Button to resume the game with all previously found words restored (works for both completed and in-progress games) |
+
+Incomplete (partial) games show a **"Shranjeno"** badge next to their date.
+
+### Data Persistence
+
+- All statistics are stored in **localStorage per-browser** — they do not sync across devices
+- The game record format:
+  ```json
+  {
+    "date": "2024-12-18T14:32:00.000Z",
+    "puzzleCenter": "m",
+    "lettersList": ["a", "e", "j", "m", "n", "t", "v"],
+    "foundWords": 64,
+    "totalWords": 85,
+    "score": 210,
+    "maxPossibleScore": 450,
+    "pangramsFound": 3,
+    "completed": true
+  }
+  ```
+- Incomplete games also include a `foundWordsList` array with each word found so far, enabling the resume feature
+- The longest words list is stored separately under key `slovenian-bocma-longest-words`
+- Use **"Clear statistics"** in settings to remove all data (including longest words)
