@@ -22,6 +22,8 @@ export type GameViewCallbacks = {
   onNewGame: () => void;
   onEndGame: () => void;
   onStats: () => void;
+  onHint: () => void;
+  onReplaceHint: () => void;
 };
 
 let callbacks: GameViewCallbacks | null = null;
@@ -57,6 +59,15 @@ function buildStructure(): void {
 
         <!-- Feedback message -->
         <div class="feedback-area" id="feedbackArea"></div>
+
+        <!-- Hint row: pattern display + hint buttons -->
+        <div class="hint-row" id="hintRow">
+          <div class="hint-display" id="hintDisplay" style="display:none;"></div>
+          <div class="hint-buttons">
+            <button class="btn hint-btn" id="hintBtn" data-action="hint">Namig</button>
+            <button class="btn hint-btn" id="replaceHintBtn" data-action="replace-hint" disabled>Zamenjaj namig</button>
+          </div>
+        </div>
       </div>
 
       <div class="game-panel-right">
@@ -139,6 +150,8 @@ function buildStructure(): void {
     if (a === 'new-game' && callbacks?.onNewGame) callbacks.onNewGame();
     else if (a === 'stats'  && callbacks?.onStats)  callbacks.onStats();
     else if (a === 'end-game' && callbacks?.onEndGame) callbacks.onEndGame();
+    else if (a === 'hint' && callbacks?.onHint) callbacks.onHint();
+    else if (a === 'replace-hint' && callbacks?.onReplaceHint) callbacks.onReplaceHint();
     else if (a2 === 'new-game' && callbacks?.onNewGame) callbacks.onNewGame();
     else if (a2 === 'stats' && callbacks?.onStats) callbacks.onStats();
   });
@@ -342,6 +355,33 @@ export function showFeedback(message: string, type: 'success' | 'error' | 'pangr
 }
 
 export function clearFeedback(): void { feedbackArea.innerHTML = ''; }
+
+// ==================== Hint rendering ====================
+
+/** Render the hint state: pattern display, "Namig"/"Dodatni namig" label and
+ * the enabled states of the two hint buttons.
+ * @param pattern  current hint pattern (e.g. "K___") or null when no hint is active.
+ * @param hintButtonLabel  label for the primary hint button.
+ * @param hintButtonEnabled  whether the primary hint button is clickable.
+ * @param replaceEnabled  whether "Zamenjaj namig" should be clickable. */
+export function renderHint(pattern: string | null, hintButtonLabel: string, hintButtonEnabled: boolean, replaceEnabled: boolean): void {
+  const displayEl = document.getElementById('hintDisplay');
+  const hintBtn = document.getElementById('hintBtn') as HTMLButtonElement | null;
+  const replaceBtn = document.getElementById('replaceHintBtn') as HTMLButtonElement | null;
+
+  if (displayEl) {
+    if (pattern) {
+      displayEl.textContent = pattern;
+      displayEl.style.display = '';
+    } else {
+      displayEl.textContent = '';
+      displayEl.style.display = 'none';
+    }
+  }
+  if (hintBtn) hintBtn.textContent = hintButtonLabel;
+  if (hintBtn) hintBtn.disabled = !hintButtonEnabled;
+  if (replaceBtn) replaceBtn.disabled = !replaceEnabled;
+}
 
 /** Render end-of-game summary. */
 export function renderEndScreen(

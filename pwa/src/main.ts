@@ -4,6 +4,7 @@ import { Dictionary } from './game/dictionary.js';
 import {generatePuzzle, generatePuzzleFromLetters} from './game/puzzle.js';
 import { WordValidator } from './game/validation.js';
 import { ScoreManager } from './game/scoring.js';
+import { HintManager } from './game/hints.js';
 import { GameRecord, getReachedLevel, GameStatistics, getLongestWords, addLongestWord } from './storage/statistics.js';
 import { getRankLabel } from './game/types.js';
 import * as gameView from './ui/game-view.js';
@@ -19,6 +20,7 @@ let validator: WordValidator | null = null;
 let currentWord = '';
 let isGameActive = false;
 let isViewingEndScreen = false;
+let hintManager: HintManager | null = null;
 
 // ==================== Dictionary Loading ====================
 
@@ -82,6 +84,7 @@ function createNewPuzzle(): void {
   puzzle = generatePuzzle(words);
   validator = new WordValidator(new Set(words));
   scoreManager = new ScoreManager(puzzle);
+  hintManager = new HintManager(puzzle.validWords, () => scoreManager!.foundWords.keys());
   currentWord = '';
   isGameActive = true;
   isViewingEndScreen = false;
@@ -97,6 +100,7 @@ function createNewPuzzle(): void {
   gameView.renderScore(0, 'Začetnik', 0);
   gameView.renderFoundWords(scoreManager!.foundWords, puzzle.validWords.length);
   gameView.clearFeedback();
+  updateHintUI();
 
   // Ensure we're on the correct path (not on /statistika)
   if (window.location.pathname !== '/') {
@@ -128,6 +132,8 @@ function loadPartialGame(record: GameRecord): void {
 
   validator = new WordValidator(new Set(words));
   scoreManager = new ScoreManager(puzzle);
+  hintManager = new HintManager(puzzle.validWords, () => scoreManager!.foundWords.keys());
+  hintManager.restoreHintCount(record.hintsUsed ?? 0);
   currentWord = '';
   isGameActive = true;
   isViewingEndScreen = false;
@@ -164,6 +170,7 @@ function loadPartialGame(record: GameRecord): void {
   );
 
   gameView.clearFeedback();
+  updateHintUI();
 
   // Make sure the game is visible and the URL is correct.
   setVisibleView('game');
@@ -202,6 +209,7 @@ function savePartialState(): void {
     score: scoreManager.totalPoints,
     maxPossibleScore: scoreManager.maxPossibleScore(),
     pangramsFound: scoreManager.pangramCount,
+    hintsUsed: hintManager?.hintsUsed ?? 0,
     foundWordsList,
   });
 }
@@ -231,6 +239,11 @@ function submitWord(): void {
 
   // Valid word found
   scoreManager!.addFoundWord(result.word, result.points!, result.isPangram);
+
+  // If the user just found the word that is currently hinted, clear the hint.
+  if (hintManager && hintManager.clearIfTargetFound(result.word)) {
+    updateHintUI();
+  }
 
   if (result.isPangram) {
     gameView.showFeedback(
@@ -286,7 +299,12 @@ function showEndScreen(): void {
     score: scoreManager.totalPoints,
     maxPossibleScore: scoreManager.maxPossibleScore(),
     pangramsFound: scoreManager.pangramCount,
+    hintsUsed: hintManager?.hintsUsed ?? 0,
   });
+
+  // Clear any active hint when the game ends.
+  if (hintManager) hintManager.clear();
+  updateHintUI();
 
   // Track longest words from this game
   for (const word of scoreManager.foundWords.keys()) {
@@ -400,6 +418,8 @@ export function continueGame(record: GameRecord): void {
 
   validator = new WordValidator(new Set(words));
   scoreManager = new ScoreManager(puzzle);
+  hintManager = new HintManager(puzzle.validWords, () => scoreManager!.foundWords.keys());
+  hintManager.restoreHintCount(record.hintsUsed ?? 0);
 
   currentWord = '';
   isGameActive = true;
@@ -439,6 +459,7 @@ export function continueGame(record: GameRecord): void {
   );
 
   gameView.clearFeedback();
+  updateHintUI();
 
   // Save the restored game state.
   savePartialState();
@@ -467,6 +488,55 @@ function resumeGameByDate(dateStr: string): void {
       createNewPuzzle();
     }
   }
+}
+
+// ==================== Hint Handlers ====================
+
+/** Keep the hint UI in sync with the current hint state. */
+function updateHintUI(): void {
+  if (!hintManager || !isGameActive || isViewingEndScreen) {
+    gameView.renderHint(null, 'Namig', false, false);
+    return;
+  }
+  const hasTarget = hintManager.activeTarget !== null;
+  const label = hasTarget ? 'Dodatni namig' : 'Namig';
+  const hintEnabled = !hasTarget || hintManager.canRevealAdditional;
+  gameView.renderHint(hintManager.pattern, label, hintEnabled, hasTarget);
+}
+
+/** Primary hint button: requests a first hint or reveals one additional letter. */
+function handleHintClick(): void {
+  if (!isGameActive || isViewingEndScreen || !hintManager) return;
+
+  const hasTarget = hintManager.activeTarget !== null;
+  const result = hasTarget
+    ? hintManager.revealAdditional()
+    : hintManager.requestHint();
+
+  if (!result) {
+    gameView.showFeedback(
+      hasTarget ? 'Več namigov za to besedo ni možnih.' : 'Vse možne besede so že najdene!',
+      'error',
+    );
+    return;
+  }
+
+  updateHintUI();
+  savePartialState();
+}
+
+/** "Zamenjaj namig" button: replace the current hint target with another one. */
+function handleReplaceHintClick(): void {
+  if (!isGameActive || isViewingEndScreen || !hintManager) return;
+
+  const result = hintManager.replaceHint();
+  if (!result) {
+    gameView.showFeedback('Ni drugih besed za namig.', 'error');
+    return;
+  }
+
+  updateHintUI();
+  savePartialState();
 }
 
 // ==================== Keyboard Handler ====================
@@ -597,6 +667,8 @@ async function initApp(): Promise<void> {
     onNewGame: createNewPuzzle,
     onEndGame: showEndScreen,
     onStats: showStats,
+    onHint: handleHintClick,
+    onReplaceHint: handleReplaceHintClick,
   });
 
   // Set up navigation callbacks for stats view

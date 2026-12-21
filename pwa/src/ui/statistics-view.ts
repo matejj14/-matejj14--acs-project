@@ -182,15 +182,21 @@ export function renderHistory(records: GameRecord[]): void {
 
     if (record.completed) {
       const wordsPct = record.totalWords > 0 ? Math.round((record.foundWords / record.totalWords) * 100) : 0;
+      // Older records without hintsUsed are treated as zero hints.
+      const hints = record.hintsUsed ?? 0;
       statsRow.innerHTML = `
         <span class="history-stat">${wordsPct}% (${record.foundWords}/${record.totalWords} besed)</span>
         <span class="history-stat-score">${record.score}/${record.maxPossibleScore} točk</span>
+        <span class="history-stat-hints" title="Uporabljeni namigi">💡 ${hints} namigov</span>
       `;
     } else {
       const wordsPct = record.totalWords > 0 ? Math.round((record.foundWords / record.totalWords) * 100) : 0;
+      // Older records without hintsUsed are treated as zero hints.
+      const hints = record.hintsUsed ?? 0;
       statsRow.innerHTML = `
         <span class="history-stat">${wordsPct}% (${record.foundWords}/${record.totalWords} besed)</span>
         <span class="history-stat-score">${record.score}/${record.maxPossibleScore} točk</span>
+        <span class="history-stat-hints" title="Uporabljeni namigi">💡 ${hints} namigov</span>
       `;
     }
 

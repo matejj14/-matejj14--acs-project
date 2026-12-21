@@ -440,3 +440,36 @@ Incomplete (partial) games show a **"Shranjeno"** badge next to their date.
 - Incomplete games also include a `foundWordsList` array with each word found so far, enabling the resume feature
 - The longest words list is stored separately under key `slovenian-bocma-longest-words`
 - Use **"Clear statistics"** in settings to remove all data (including longest words)
+
+---
+
+## 7. Hints
+
+The game screen has two hint buttons in the lower-left panel (below the honeycomb and word input):
+
+| Button | Behaviour |
+|---|---|
+| **Namig** | Selects a random word from the shortest undiscovered valid words and shows a pattern with only its first letter revealed (e.g. `K___`). After the first hint the label changes to **Dodatni namig**. |
+| **Dodatni namig** | Reveals exactly one additional letter of the same target word, chosen from a random still-hidden position. It is disabled once only one underscore remains — the final hidden letter is never revealed. |
+| **Zamenjaj namig** | Discards the current target and selects a *different* undiscovered word (same shortest-word rule), then shows a fresh first-level hint. Disabled while no hint is active. |
+
+### Rules implemented in `pwa/src/game/hints.ts` (`HintManager`)
+
+- **Target selection**: only the shortest undiscovered valid words are eligible. A longer word is never selected while shorter undiscovered words remain.
+- **No found words as targets**: hints can never target an already-found word.
+- **Pattern**: the first letter is always revealed; every additional reveal keeps letters in their correct positions (`K___` → `K_N_` → `KON_`).
+- **Found hinted word**: when the user submits the currently hinted word, the hint is cleared immediately, the button label resets to **Namig**, and a new hint can be requested. Finding a *different* word keeps the hint active.
+- **Graceful handling**: if no other eligible undiscovered word exists, "Zamenjaj namig" simply shows a feedback message instead of erroring.
+- **Hint counter**: `HintManager.hintsUsed` is incremented by exactly 1 on every successful hint action (first hint, each additional hint, each replacement). Failed actions (nothing to replace / all words found) are not counted. The counter is reset to 0 for every new puzzle.
+
+The hint logic is entirely in the game layer (`pwa/src/game/hints.ts`) and is reused by the UI layer only for rendering — the UI never picks words itself.
+
+### How hint usage is stored
+
+Each game record in localStorage gains an optional **`hintsUsed`** field (see the Data Persistence section of the Statistics chapter above). It is persisted together with the rest of the game data:
+
+- Saved after every hint click (via the partial-game save), so it survives page refreshes
+- Restored when an unfinished game is resumed (`record.hintsUsed ?? 0`)
+- Written into the final record when the game is completed
+- Displayed on each history card in the statistics screen ("💡 N namigov")
+- **Backward compatible**: records saved by older versions lack the field and are treated as having used 0 hints — existing statistics are never deleted or reset

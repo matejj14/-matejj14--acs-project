@@ -6,6 +6,7 @@ A responsive Progressive Web App (PWA) version of the Slovenian Spelling Bee gam
 
 - [Architecture & Tech Stack](#architecture--tech-stack)
 - [Game Rules (preserved from Python)](#game-rules-preserved-from-python)
+- [Hint System](#hint-system)
 - [Dictionary Loading & Updating](#dictionary-loading--updating)
 - [Statistics Storage](#statistics-storage)
 - [Offline Support](#offline-support)
@@ -39,7 +40,8 @@ pwa/src/game/           ← Core game logic (portable, no browser dependencies)
 ├── dictionary.ts       ← Dictionary loading, storage, character handling
 ├── puzzle.ts           ← Puzzle generator (same algorithm as Python)
 ├── validation.ts       ← Word validation rules (same rules as Python)
-└── scoring.ts          ← Score tracking, pangram detection, summary
+├── scoring.ts          ← Score tracking, pangram detection, summary
+└── hints.ts            ← Hint system (target selection, pattern revealing)
 ```
 
 The game logic is entirely decoupled from the browser. All classes (`Dictionary`, `ScoreManager`, `WordValidator`) and functions (`generatePuzzle`) can be unit-tested in Node.js without any DOM or network dependencies.
@@ -99,6 +101,39 @@ Example: A 9-letter pangram = 9 (base) + 7 (bonus) = **16 points**
 - All words contain only characters from the valid set: `a,b,c,č,d,e,f,g,h,i,j,k,l,m,n,o,p,r,s,š,t,u,v,z,ž`
 - Characters č, š, ž are preserved throughout (no normalization that removes diacritics)
 - Unicode NFC form used consistently
+
+---
+
+## Hint System
+
+The game screen has two hint buttons in the lower-left panel (below the honeycomb and word input):
+
+| Button | Behaviour |
+|---|---|
+| **Namig** | Selects a random word from the shortest undiscovered valid words and shows a pattern with only its first letter revealed (e.g. `K___`). After the first hint the label changes to **Dodatni namig**. |
+| **Dodatni namig** | Reveals exactly one additional letter of the same target word, chosen from a random still-hidden position. It is disabled once only one underscore remains — the final hidden letter is never revealed. |
+| **Zamenjaj namig** | Discards the current target and selects a *different* undiscovered word (same shortest-word rule), then shows a fresh first-level hint. Disabled while no hint is active. |
+
+### Rules implemented in `src/game/hints.ts` (`HintManager`)
+
+- **Target selection**: only the shortest undiscovered valid words are eligible. A longer word is never selected while shorter undiscovered words remain.
+- **No found words as targets**: hints can never target an already-found word.
+- **Pattern**: the first letter is always revealed; every additional reveal keeps letters in their correct positions (`K___` → `K_N_` → `KON_`).
+- **Found hinted word**: when the user submits the currently hinted word, the hint is cleared immediately, the button label resets to **Namig**, and a new hint can be requested. Finding a *different* word keeps the hint active.
+- **Graceful handling**: if no other eligible undiscovered word exists, "Zamenjaj namig" simply shows a feedback message instead of erroring.
+- **Hint counter**: `HintManager.hintsUsed` is incremented by exactly 1 on every successful hint action (first hint, each additional hint, each replacement). Failed actions (nothing to replace / all words found) are not counted. The counter is reset to 0 for every new puzzle.
+
+The hint logic is entirely in the game layer (`src/game/hints.ts`) and is reused by the UI layer only for rendering — the UI never picks words itself.
+
+### How hint usage is stored
+
+Each game record in localStorage gains an optional **`hintsUsed`** field (see [Statistics Storage](#statistics-storage)). It is persisted together with the rest of the game data:
+
+- Saved after every hint click (via the partial-game save), so it survives page refreshes
+- Restored when an unfinished game is resumed (`record.hintsUsed ?? 0`)
+- Written into the final record when the game is completed
+- Displayed on each history card in the statistics screen ("💡 N namigov")
+- **Backward compatible**: records saved by older versions lack the field and are treated as having used 0 hints — existing statistics are never deleted or reset
 
 ---
 
@@ -167,6 +202,7 @@ Statistics are stored in **localStorage** under the key `slovenian-bocma-games`.
   "score": 312,
   "maxPossibleScore": 450,
   "pangramsFound": 3,
+  "hintsUsed": 2,
   "completed": true
 }
 ```
@@ -182,6 +218,7 @@ For **incomplete games** (saved during active gameplay), the format includes:
   "score": 75,
   "maxPossibleScore": 450,
   "pangramsFound": 1,
+  "hintsUsed": 1,
   "completed": false,
   "foundWordsList": [
     {"word": "vaja", "points": 1, "isPangram": false},
@@ -192,6 +229,7 @@ For **incomplete games** (saved during active gameplay), the format includes:
 
 ### Key Fields
 - **`completed`**: `true` when the user pressed "Končaj", `false` for in-progress games that can be resumed
+- **`hintsUsed`**: number of hint-button clicks used during this game (optional — missing in legacy records, treated as 0)
 - **`lettersList`**: All 7 available letters as a sorted array (replaces the old `lettersCount` field)
 - **`foundWordsList`**: Array of already-found words with points — used to resume incomplete games
 
@@ -293,8 +331,9 @@ cd pwa && npm run test
 | `tests/puzzle.test.ts` | 10 | Puzzle constraints: 7 letters, center char, vowels, pangrams, valid chars |
 | `tests/found-words.test.ts` | 6 | Found-word tracking, end-of-game summary, parity with Python `_print_summary` |
 | `tests/game-resume.test.ts` | 27 | Level display, partial game save/resume, statistics calculations, pangram detection |
+| `tests/hints.test.ts` | 26 | Hint target selection (shortest undiscovered words), pattern revealing, replacement, hint clearing, counter increments, hintsUsed persistence & backward compatibility |
 
-**Total: 78 tests — all passing.**
+**Total: 130 tests — all passing.**
 
 Parity is ensured by loading the **same** `slovar.txt` file and generating puzzles from it, then verifying that validation results match exactly.
 
@@ -419,7 +458,8 @@ pwa/
 │   │   ├── dictionary.ts          # Dictionary loading & storage
 │   │   ├── puzzle.ts              # Puzzle generator (frequency-based sampling)
 │   │   ├── validation.ts          # Word validation (parity with Python _validate)
-│   │   └── scoring.ts             # Score tracking, pangrams, summaries
+│   │   ├── scoring.ts             # Score tracking, pangrams, summaries
+│   │   └── hints.ts               # Hint system (target selection, patterns)
 │   ├── storage/                   # Browser persistence
 │   │   └── statistics.ts          # Game history in localStorage
 │   ├── ui/                        # DOM rendering (browser-specific)
@@ -429,12 +469,13 @@ pwa/
 │   ├── styles/
 │   │   └── main.css               # All styles (honeycomb layout, responsive)
 │   └── main.ts                    # App entry: init, keyboard, routing
-├── tests/                         # Vitest unit tests (78 passing)
+├── tests/                         # Vitest unit tests (130 passing)
 │   ├── dictionary.test.ts         # Dictionary loading & Slovenian chars
 │   ├── validation.test.ts         # Word validation parity with Python
 │   ├── scoring.test.ts            # Scoring rules parity with Python
 │   ├── puzzle.test.ts             # Puzzle generation constraints
 │   ├── found-words.test.ts        # Found-word tracking parity
+│   ├── hints.test.ts              # Hint system logic & persistence
 │   └── game-resume.test.ts        # Resume, statistics, level distribution
 ├── index.html                     # Single-page app entry point
 ├── package.json                   # Dependencies & scripts

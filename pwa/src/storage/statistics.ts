@@ -14,6 +14,9 @@ export interface GameRecord {
   score: number;
   maxPossibleScore: number;
   pangramsFound: number;
+  /** Number of hint-button clicks used during this game. Older records may
+   * lack this field — treat missing values as 0 hints used. */
+  hintsUsed?: number;
   /** For partial games: the list of already-found words saved during gameplay. */
   foundWordsList?: Array<{ word: string; points: number; isPangram: boolean }>;
   /** Whether the user ended this game with "Končaj" or just left it open. */
@@ -157,7 +160,7 @@ export class GameStatistics {
         const partial: Partial<GameRecord> = {};
         const keys: Array<keyof GameRecord> = [
           'puzzleCenter', 'lettersList', 'foundWords', 'totalWords',
-          'score', 'maxPossibleScore', 'pangramsFound', 'foundWordsList',
+          'score', 'maxPossibleScore', 'pangramsFound', 'hintsUsed', 'foundWordsList',
         ];
         for (const key of keys) {
           if (key === 'date') continue; // never overwrite the date
@@ -185,7 +188,7 @@ export class GameStatistics {
           const partial: Partial<GameRecord> = {};
           const keys: Array<keyof GameRecord> = [
             'puzzleCenter', 'lettersList', 'foundWords', 'totalWords',
-            'score', 'maxPossibleScore', 'pangramsFound', 'foundWordsList',
+            'score', 'maxPossibleScore', 'pangramsFound', 'hintsUsed', 'foundWordsList',
           ];
           for (const key of keys) {
             if (key === 'date') continue;
@@ -208,6 +211,7 @@ export class GameStatistics {
             score: record.score ?? 0,
             maxPossibleScore: record.maxPossibleScore ?? 0,
             pangramsFound: record.pangramsFound ?? 0,
+            hintsUsed: record.hintsUsed ?? 0,
             completed: false,
           };
           history.push(fullRecord);
@@ -312,7 +316,7 @@ export class GameStatistics {
         const partial: Partial<GameRecord> = {};
         const keys: Array<keyof GameRecord> = [
           'puzzleCenter', 'lettersList', 'foundWords', 'totalWords',
-          'score', 'maxPossibleScore', 'pangramsFound', 'foundWordsList',
+          'score', 'maxPossibleScore', 'pangramsFound', 'hintsUsed', 'foundWordsList',
         ];
         for (const key of keys) {
           const value = completedRecord[key];
